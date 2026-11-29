@@ -168,6 +168,25 @@ func (s *Server) handleLoadTracks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "missing identifier")
 		return
 	}
+	if pl, ok := s.cfg.Source.(Playlister); ok {
+		if name, infos, err := pl.LoadPlaylist(r.Context(), id); !errors.Is(err, ErrUnsupported) {
+			switch {
+			case err != nil:
+				writeJSON(w, map[string]any{"loadType": "error",
+					"data": Exception{Message: err.Error(), Severity: "common", Cause: err.Error()}})
+			case len(infos) == 0:
+				writeJSON(w, map[string]any{"loadType": "empty", "data": map[string]any{}})
+			default:
+				tracks := make([]*Track, len(infos))
+				for i, info := range infos {
+					tracks[i] = newTrack(info)
+				}
+				writeJSON(w, map[string]any{"loadType": "playlist", "data": map[string]any{
+					"info": map[string]any{"name": name, "selectedTrack": -1}, "pluginInfo": map[string]any{}, "tracks": tracks}})
+			}
+			return
+		}
+	}
 	if infos, err := s.search(r.Context(), id); !errors.Is(err, ErrUnsupported) {
 		switch {
 		case err != nil:

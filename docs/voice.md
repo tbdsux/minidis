@@ -26,7 +26,7 @@ MINIDIS_NODE_PASSWORD=secret minidis-node -addr :2333 -local-dir ~/Music
 In a checkout of the repository, `cd node && go run ./cmd/minidis-node` runs it from source instead. The repository's `go.work` builds it against the `voice` module and the core module in the checkout.
 
 - Every request must send the password as its `Authorization` header.
-- The node plays `http(s)` URLs, YouTube links, YouTube searches such as `ytsearch:never gonna give you up`, and files inside `-local-dir`. Without `-local-dir`, local files are disabled. Paths that lead outside the directory are refused, including through symlinks.
+- The node plays `http(s)` URLs, YouTube links, YouTube playlist links (`youtube.com/playlist?list=`; a video link with `&list=` plays its video), YouTube searches such as `ytsearch:never gonna give you up`, and files inside `-local-dir`. Without `-local-dir`, local files are disabled. Paths that lead outside the directory are refused, including through symlinks.
 - The node fetches any URL a bot gives it, so anyone with the password can make it request addresses on its network. Keep the port and the password private.
 
 ## Using it from a bot
@@ -112,7 +112,7 @@ Discord has required DAVE, its end-to-end encryption for voice, since March 2026
 
 ## Not supported yet
 
-- **Sources and filters:** searches other than `ytsearch:` (such as `ytmsearch:` and `scsearch:`), YouTube playlists (a playlist link is refused, but a video link with `&list=` plays its video), other sites yt-dlp supports, audio filters, and `endTime`.
+- **Sources and filters:** searches other than `ytsearch:` (such as `ytmsearch:` and `scsearch:`), other sites yt-dlp supports, audio filters, and `endTime`.
 - **Receiving audio** from Discord.
 - **Track decoding.** Encoded tracks from the minidis node are base64 JSON rather than Lavalink's binary format. Lavalink clients that decode tracks themselves can't read them; clients that treat them as opaque strings work.
 - **CPU load** in the node's stats is always 0.

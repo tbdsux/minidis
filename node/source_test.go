@@ -141,15 +141,15 @@ func TestYouTubeInput(t *testing.T) {
 	}
 }
 
-// TestYouTubeSearch runs Search against a fake yt-dlp that prints flat
-// search results: a video, a live stream and a channel.
+// TestYouTubeSearch runs Search and LoadPlaylist against a fake yt-dlp that
+// prints a flat list: a video, a live stream and a channel.
 func TestYouTubeSearch(t *testing.T) {
 	dir := t.TempDir()
 	args := filepath.Join(dir, "args")
 	script := filepath.Join(dir, "yt-dlp")
 	os.WriteFile(script, []byte(`#!/bin/sh
 printf '%s\n' "$@" > "`+args+`"
-echo '{"_type":"playlist","entries":[
+echo '{"_type":"playlist","title":"Mix","entries":[
  {"_type":"url","ie_key":"Youtube","url":"https://www.youtube.com/watch?v=a1","title":"Song","channel":"Band","duration":212.0,
   "thumbnails":[{"url":"https://i.ytimg.com/small.jpg"},{"url":"https://i.ytimg.com/big.jpg"}]},
  {"_type":"url","ie_key":"Youtube","url":"https://www.youtube.com/watch?v=l1","title":"Radio","uploader":"Live","duration":null,"live_status":"is_live"},
@@ -182,6 +182,21 @@ echo '{"_type":"playlist","entries":[
 	}
 	if infos, err := f.Search(ctx, "ytsearch:  "); err != nil || len(infos) != 0 {
 		t.Errorf("empty query = %v, %v", infos, err)
+	}
+
+	name, infos, err := f.LoadPlaylist(ctx, "https://music.youtube.com/playlist?list=PL1")
+	if err != nil || name != "Mix" || len(infos) != 2 || infos[0].Title != "Song" {
+		t.Fatalf("playlist = %q, %+v, %v; want Mix with the two videos", name, infos, err)
+	}
+	got, _ = os.ReadFile(args)
+	if !strings.HasSuffix(string(got), "--\nhttps://music.youtube.com/playlist?list=PL1\n") {
+		t.Errorf("yt-dlp args = %q, want the link after --", got)
+	}
+	for _, id := range []string{"https://www.youtube.com/watch?v=a1&list=PL1", "https://www.youtube.com/playlist",
+		"https://example.com/playlist?list=PL1", "ytsearch:song"} {
+		if _, _, err := f.LoadPlaylist(ctx, id); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("LoadPlaylist(%q) = %v, want ErrUnsupported", id, err)
+		}
 	}
 }
 

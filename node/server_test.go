@@ -47,6 +47,16 @@ func (f *fakeSource) Search(_ context.Context, id string) ([]TrackInfo, error) {
 	return []TrackInfo{{Identifier: q + "-1", Title: q + "-1"}, {Identifier: q + "-2", Title: q + "-2"}}, nil
 }
 
+// LoadPlaylist answers "list:q" with playlist q, whose tracks Search finds for "find:q".
+func (f *fakeSource) LoadPlaylist(ctx context.Context, id string) (string, []TrackInfo, error) {
+	q, ok := strings.CutPrefix(id, "list:")
+	if !ok {
+		return "", nil, ErrUnsupported
+	}
+	infos, err := f.Search(ctx, "find:"+q)
+	return q, infos, err
+}
+
 func (f *fakeSource) Open(ctx context.Context, info TrackInfo, pos time.Duration, volume int) (FrameReader, error) {
 	f.opens <- fmt.Sprintf("%s@%d v%d", info.Identifier, pos.Milliseconds(), volume)
 	switch info.Identifier {
@@ -432,6 +442,19 @@ func TestSearch(t *testing.T) {
 	}
 	if _, res := h.do("GET", "/v4/loadtracks?identifier=find:broken", nil); res["loadType"] != "error" {
 		t.Fatalf("failed search = %v", res)
+	}
+
+	_, res = h.do("GET", "/v4/loadtracks?identifier=list:song", nil)
+	data, _ := res["data"].(map[string]any)
+	tracks, _ = data["tracks"].([]any)
+	if res["loadType"] != "playlist" || data["info"].(map[string]any)["name"] != "song" || len(tracks) != 2 {
+		t.Fatalf("playlist = %v", res)
+	}
+	if _, res := h.do("GET", "/v4/loadtracks?identifier=list:none", nil); res["loadType"] != "empty" {
+		t.Fatalf("empty playlist = %v", res)
+	}
+	if _, res := h.do("GET", "/v4/loadtracks?identifier=list:broken", nil); res["loadType"] != "error" {
+		t.Fatalf("failed playlist = %v", res)
 	}
 
 	// A search given to a player plays its first result.
