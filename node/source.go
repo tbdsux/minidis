@@ -33,6 +33,13 @@ type Searcher interface {
 	Search(ctx context.Context, identifier string) ([]TrackInfo, error)
 }
 
+// Playlister is a Source that also loads playlists, such as YouTube playlist
+// links. LoadPlaylist returns ErrUnsupported for identifiers that aren't
+// playlists, which then go to Search and Load.
+type Playlister interface {
+	LoadPlaylist(ctx context.Context, identifier string) (name string, tracks []TrackInfo, err error)
+}
+
 // FrameReader yields 20ms Opus frames until io.EOF.
 type FrameReader interface {
 	ReadFrame() ([]byte, error)
@@ -250,21 +257,45 @@ func (f *FFmpeg) Search(ctx context.Context, id string) ([]TrackInfo, error) {
 	if q = strings.TrimSpace(q); q == "" {
 		return nil, nil
 	}
-	var res struct {
-		Entries []ytVideo `json:"entries"`
-	}
+	var res ytList
 	args := ytdlpArgs(fmt.Sprintf("ytsearch%d:%s", searchResults, q), "--flat-playlist", "--dump-single-json")
 	if err := f.ytdlpJSON(ctx, args, &res); err != nil {
 		return nil, err
 	}
-	infos := make([]TrackInfo, 0, len(res.Entries))
-	for _, v := range res.Entries {
-		// Searches can list channels and playlists too; keep videos Open plays as YouTube.
+	return f.videos(res.Entries), nil
+}
+
+// LoadPlaylist answers a YouTube playlist link, youtube.com/playlist?list=...,
+// with its videos, through yt-dlp. Other identifiers get ErrUnsupported: a
+// video link with &list= plays its one video.
+func (f *FFmpeg) LoadPlaylist(ctx context.Context, id string) (string, []TrackInfo, error) {
+	u, err := url.Parse(id)
+	if _, src, _ := f.input(id); err != nil || src != "youtube" || u.Path != "/playlist" || u.Query().Get("list") == "" {
+		return "", nil, ErrUnsupported
+	}
+	var res ytList
+	if err := f.ytdlpJSON(ctx, ytdlpArgs(id, "--flat-playlist", "--dump-single-json"), &res); err != nil {
+		return "", nil, err
+	}
+	return res.Title, f.videos(res.Entries), nil
+}
+
+// ytList is a search or a playlist as yt-dlp lists it with --flat-playlist.
+type ytList struct {
+	Title   string    `json:"title"`
+	Entries []ytVideo `json:"entries"`
+}
+
+// videos are the entries Open plays as YouTube: searches list channels and
+// playlists too.
+func (f *FFmpeg) videos(entries []ytVideo) []TrackInfo {
+	infos := make([]TrackInfo, 0, len(entries))
+	for _, v := range entries {
 		if _, src, err := f.input(v.URL); err == nil && src == "youtube" && v.IEKey == "Youtube" {
 			infos = append(infos, v.info(v.URL))
 		}
 	}
-	return infos, nil
+	return infos
 }
 
 // ffmpegArgs builds the command line that turns in into 20ms Ogg/Opus pages.
