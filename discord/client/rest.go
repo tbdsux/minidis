@@ -217,7 +217,8 @@ func (s *Session) send(ctx context.Context, method, path, contentType string, pa
 	// sent once, so they must not queue behind each other. Webhook routes with
 	// a token, such as interaction followups, are not bound by it either.
 	limited := !strings.HasPrefix(path, "/interactions/")
-	tokenRoute := !limited || isWebhookTokenPath(path)
+	_, clientAuth := ctx.Value(clientAuthKey{}).(string)
+	tokenRoute := !limited || isWebhookTokenPath(path) || clientAuth
 
 	// A rejected bot token stays rejected, and every further request would
 	// count against Discord's limit on invalid requests.
@@ -386,7 +387,9 @@ func (s *Session) roundTrip(ctx context.Context, bot bool, method, path, content
 		return 0, nil, nil, unwrapURLError(err)
 	}
 
-	if bot && s.Token != "" {
+	if auth, ok := ctx.Value(clientAuthKey{}).(string); ok {
+		req.Header.Set("Authorization", auth)
+	} else if bot && s.Token != "" {
 		req.Header.Set("Authorization", s.Token)
 	}
 	req.Header.Set("User-Agent", s.UserAgent)
