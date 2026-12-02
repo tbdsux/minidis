@@ -114,12 +114,13 @@ type Band struct {
 }
 
 // Karaoke cuts the sound in the center, usually the vocals, but keeps
-// MonoLevel of the band FilterWidth Hz wide around FilterBand Hz.
+// MonoLevel of the band FilterWidth Hz wide around FilterBand Hz. A zero
+// FilterBand or FilterWidth is left out, so the node takes it as 220 or 100.
 type Karaoke struct {
 	Level       float64 `json:"level"`     // 0 to 1
 	MonoLevel   float64 `json:"monoLevel"` // 0 to 1
-	FilterBand  float64 `json:"filterBand"`
-	FilterWidth float64 `json:"filterWidth"`
+	FilterBand  float64 `json:"filterBand,omitempty"`
+	FilterWidth float64 `json:"filterWidth,omitempty"`
 }
 
 // Timescale changes the speed, the pitch, or the rate (both). Zero fields
@@ -130,18 +131,18 @@ type Timescale struct {
 	Rate  float64 `json:"rate,omitempty"`
 }
 
-// Tremolo makes the volume oscillate. A zero Frequency is left out, so the
-// node takes it as 2 Hz.
+// Tremolo makes the volume oscillate. Zero fields are left out, so the node
+// takes them as 2 Hz and a depth of 0.5.
 type Tremolo struct {
 	Frequency float64 `json:"frequency,omitempty"`
-	Depth     float64 `json:"depth"` // above 0, up to 1
+	Depth     float64 `json:"depth,omitempty"` // above 0, up to 1
 }
 
-// Vibrato makes the pitch oscillate. A zero Frequency is left out, so the
-// node takes it as 2 Hz.
+// Vibrato makes the pitch oscillate. Zero fields are left out, so the node
+// takes them as 2 Hz and a depth of 0.5.
 type Vibrato struct {
 	Frequency float64 `json:"frequency,omitempty"` // up to 14
-	Depth     float64 `json:"depth"`               // above 0, up to 1
+	Depth     float64 `json:"depth,omitempty"`     // above 0, up to 1
 }
 
 // Distortion sets each sample s to Offset + Scale ×

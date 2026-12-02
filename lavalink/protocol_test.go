@@ -25,4 +25,8 @@ func TestFiltersDefaults(t *testing.T) {
 	if b, _ := json.Marshal(Filters{Timescale: &Timescale{Pitch: 1.2}}); string(b) != `{"timescale":{"pitch":1.2}}` {
 		t.Errorf("marshal = %s, want the zero speed and rate left out", b)
 	}
+	b, _ := json.Marshal(Filters{Karaoke: &Karaoke{Level: 1}, Tremolo: &Tremolo{Frequency: 4}, Vibrato: &Vibrato{Frequency: 4}})
+	if want := `{"karaoke":{"level":1,"monoLevel":0},"tremolo":{"frequency":4},"vibrato":{"frequency":4}}`; string(b) != want {
+		t.Errorf("marshal = %s, want %s: zero depths and karaoke band left to the node's defaults", b, want)
+	}
 }
