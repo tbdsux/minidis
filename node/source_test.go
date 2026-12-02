@@ -180,8 +180,8 @@ echo '{"_type":"playlist","title":"Mix","entries":[
 	if v := infos[1]; !v.IsStream || v.IsSeekable || v.Author != "Live" {
 		t.Errorf("live = %+v", v)
 	}
-	if v := infos[2]; v.IsStream || !v.IsSeekable || v.Length != 0 || v.Author != "Unknown artist" {
-		t.Errorf("song without duration = %+v, want a song of unknown length", v)
+	if v := infos[2]; !v.IsStream {
+		t.Errorf("YouTube result without duration = %+v, want a stream", v)
 	}
 
 	infos, err = f.Search(ctx, "scsearch:cloud")
@@ -197,6 +197,9 @@ echo '{"_type":"playlist","title":"Mix","entries":[
 	got, _ = os.ReadFile(args)
 	if err != nil || len(infos) != 3 || !strings.HasSuffix(string(got), "--\nhttps://music.youtube.com/search?q=a%26b#songs\n") {
 		t.Fatalf("ytmsearch = %d results, %v, yt-dlp args %q", len(infos), err, got)
+	}
+	if v := infos[2]; v.IsStream || !v.IsSeekable || v.Length != 0 || v.Author != "Unknown artist" {
+		t.Errorf("YouTube Music song = %+v, want a song of unknown length", v)
 	}
 
 	for _, id := range []string{"https://youtu.be/abc", "ytsearch", "spsearch:song"} {

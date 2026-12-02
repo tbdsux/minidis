@@ -238,8 +238,7 @@ func (v *ytVideo) info(id string) TrackInfo {
 	if v.Thumbnail != "" {
 		info.ArtworkURL = &v.Thumbnail
 	}
-	// Flat YouTube Music results carry no duration: they are songs of unknown length, not streams.
-	if v.IsLive || v.LiveStatus == "is_live" || v.Duration <= 0 && v.Type != "url" {
+	if v.IsLive || v.LiveStatus == "is_live" || v.Duration <= 0 {
 		info.IsStream = true
 	} else {
 		info.Length = int64(v.Duration * 1000)
@@ -288,7 +287,13 @@ func (f *FFmpeg) Search(ctx context.Context, id string) ([]TrackInfo, error) {
 	if err := f.ytdlpJSON(ctx, args, &res); err != nil {
 		return nil, err
 	}
-	return f.tracks(res.Entries, ieKey), nil
+	infos := f.tracks(res.Entries, ieKey)
+	if prefix == "ytmsearch" {
+		for i := range infos { // songs, though yt-dlp lists them without a duration
+			infos[i].IsStream, infos[i].IsSeekable = false, true
+		}
+	}
+	return infos, nil
 }
 
 // LoadPlaylist answers a YouTube playlist link, youtube.com/playlist?list=...,
