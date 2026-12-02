@@ -245,7 +245,7 @@ case " $* " in
   case "$url" in *list=*) echo '{"_type":"playlist","entries":[]}';;
   *page*) echo '{"title":"Page","uploader":"Cloud","duration":1.0,"extractor_key":"Soundcloud"}';;
   *) echo '{"title":"Tone","channel":"Test Channel","duration":1.0,"webpage_url":"https://www.youtube.com/watch?v=abc","thumbnail":"https://i.ytimg.com/a.jpg","extractor_key":"Youtube"}';; esac;;
-*" -o - "*) cat "`+tone+`";;
+*" -o - "*) pwd > "`+filepath.Join(dir, "cwd")+`"; echo frag > ./--Frag1; cat "`+tone+`";;
 esac
 `), 0o755)
 	f := &FFmpeg{YTDLP: script}
@@ -280,6 +280,13 @@ esac
 		}
 	}
 	play(info)
+	cwd, _ := os.ReadFile(filepath.Join(dir, "cwd"))
+	if wd, _ := os.Getwd(); len(cwd) == 0 || strings.TrimSpace(string(cwd)) == wd {
+		t.Fatalf("yt-dlp ran in %q, want a directory of its own", cwd)
+	}
+	if _, err := os.Stat(strings.TrimSpace(string(cwd))); !os.IsNotExist(err) {
+		t.Fatalf("yt-dlp's directory left behind: %v", err)
+	}
 
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("<html><body>a song page</body></html>"))

@@ -362,8 +362,14 @@ func (f *FFmpeg) Open(ctx context.Context, info TrackInfo, position time.Duratio
 		s.dl = exec.CommandContext(ctx, f.bin("yt-dlp", f.YTDLP),
 			ytdlpArgs(info.Identifier, "--quiet", "-f", "bestaudio/best", "-o", "-")...)
 		s.dl.Stderr = &s.dlStderr
+		// yt-dlp writes HLS fragments, as of SoundCloud, next to its output
+		// "-": in a directory of the stream's own, not the node's.
+		if s.dl.Dir, err = os.MkdirTemp("", "minidis-yt-dlp-"); err != nil {
+			return nil, err
+		}
 		r, w, err := os.Pipe()
 		if err != nil {
+			os.RemoveAll(s.dl.Dir)
 			return nil, err
 		}
 		s.dl.Stdout, cmd.Stdin = w, r
@@ -371,6 +377,7 @@ func (f *FFmpeg) Open(ctx context.Context, info TrackInfo, position time.Duratio
 		w.Close()
 		if err != nil {
 			r.Close()
+			os.RemoveAll(s.dl.Dir)
 			return nil, fmt.Errorf("start yt-dlp: %w", err)
 		}
 		defer r.Close() // ffmpeg has its own copy once started
@@ -422,7 +429,9 @@ func (s *ffStream) wait() error {
 			ffErr = s.cmd.Wait()
 		}
 		if s.dl != nil {
-			if err := s.dl.Wait(); err != nil && len(s.dlStderr.b) > 0 {
+			err := s.dl.Wait()
+			os.RemoveAll(s.dl.Dir)
+			if err != nil && len(s.dlStderr.b) > 0 {
 				s.waitErr = fmt.Errorf("yt-dlp: %v: %s", err, bytes.TrimSpace(s.dlStderr.b))
 				return
 			}
