@@ -51,10 +51,13 @@ func (q *Queue) guild(guildID string, create bool) *guildQueue {
 // Add queues tracks and reports whether the queue was empty, so that the
 // first of them is now the current track and should start playing.
 func (q *Queue) Add(guildID string, tracks ...*Track) bool {
+	if len(tracks) == 0 {
+		return false
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	g := q.guild(guildID, true)
-	start := len(g.tracks) == 0 && len(tracks) > 0
+	start := len(g.tracks) == 0
 	g.tracks = append(g.tracks, tracks...)
 	return start
 }
@@ -121,7 +124,7 @@ func (q *Queue) SetLoop(guildID string, l Loop) {
 func (q *Queue) Skip(guildID string) *Track {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.guild(guildID, false).advance()
+	return q.advance(guildID)
 }
 
 // Next updates the queue for an event from the node and returns the track
@@ -151,11 +154,12 @@ func (q *Queue) Next(e *Event) *Track {
 		return nil
 	case e.Reason == EndLoadFailed:
 		g.tracks = slices.Delete(g.tracks, 0, 1)
+		q.forgetEmpty(e.GuildID)
 		return g.current()
 	case g.loop == LoopTrack:
 		return g.tracks[0]
 	}
-	return g.advance()
+	return q.advance(e.GuildID)
 }
 
 // current returns the current track, or nil; g may be nil.
@@ -166,9 +170,10 @@ func (g *guildQueue) current() *Track {
 	return g.tracks[0]
 }
 
-// advance drops the current track, or moves it to the end with LoopQueue,
-// and returns the new current track; g may be nil.
-func (g *guildQueue) advance() *Track {
+// advance drops the guild's current track, or moves it to the end with
+// LoopQueue, and returns the new current track.
+func (q *Queue) advance(guildID string) *Track {
+	g := q.guild(guildID, false)
 	if g.current() == nil {
 		return nil
 	}
@@ -177,5 +182,14 @@ func (g *guildQueue) advance() *Track {
 	if g.loop == LoopQueue {
 		g.tracks = append(g.tracks, done)
 	}
+	q.forgetEmpty(guildID)
 	return g.current()
+}
+
+// forgetEmpty drops the guild's queue once it holds nothing a new one
+// wouldn't, so bots that never Clear don't keep one per guild.
+func (q *Queue) forgetEmpty(guildID string) {
+	if g := q.guild(guildID, false); g != nil && len(g.tracks) == 0 && g.loop == LoopOff {
+		delete(q.guilds, guildID)
+	}
 }

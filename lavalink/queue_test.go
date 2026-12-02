@@ -39,8 +39,8 @@ func ended(t *Track, reason string) *Event {
 func TestQueueAdd(t *testing.T) {
 	var q Queue
 	ts := tracks("a", "b", "c")
-	if q.Add("g") {
-		t.Error("Add of no tracks to an empty queue reports start")
+	if q.Add("g") || q.guilds["g"] != nil {
+		t.Error("Add of no tracks to an empty queue reports start or keeps a queue")
 	}
 	if !q.Add("g", ts[0]) {
 		t.Error("first Add doesn't report start")
@@ -122,6 +122,22 @@ func TestQueueNextAfterSkip(t *testing.T) {
 	// Nor must the cleanup of a lost session's track restart the one after it.
 	if got := q.Next(ended(&Track{Encoded: "a"}, EndCleanup)); got != nil {
 		t.Errorf("Next of a stale cleanup = %s", encoded(got))
+	}
+}
+
+// A drained queue is dropped, unless it keeps a Loop.
+func TestQueueForgetsEmpty(t *testing.T) {
+	var q Queue
+	q.SetLoop("g", LoopTrack)
+	q.Add("g", tracks("a")...)
+	if q.Skip("g") != nil || q.guilds["g"] == nil {
+		t.Fatal("a drained queue with a Loop isn't kept")
+	}
+	q.SetLoop("g", LoopOff)
+	q.Add("g", tracks("b")...)
+	q.Next(ended(&Track{Encoded: "b"}, EndFinished))
+	if q.guilds["g"] != nil {
+		t.Error("a drained LoopOff queue is kept")
 	}
 }
 
