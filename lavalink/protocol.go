@@ -186,16 +186,17 @@ func (f *Filters) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, (*plain)(f)); err != nil {
 		return err
 	}
-	var raw map[string]json.RawMessage
+	// A struct, not a map, so keys match the fields as loosely as they did above.
+	var raw struct{ Karaoke, Timescale, Tremolo, Vibrato, Distortion, ChannelMix, LowPass json.RawMessage }
 	json.Unmarshal(b, &raw)
 	return errors.Join(
-		withDefaults(raw["karaoke"], &f.Karaoke, Karaoke{Level: 1, MonoLevel: 1, FilterBand: 220, FilterWidth: 100}),
-		withDefaults(raw["timescale"], &f.Timescale, Timescale{Speed: 1, Pitch: 1, Rate: 1}),
-		withDefaults(raw["tremolo"], &f.Tremolo, Tremolo{Frequency: 2, Depth: 0.5}),
-		withDefaults(raw["vibrato"], &f.Vibrato, Vibrato{Frequency: 2, Depth: 0.5}),
-		withDefaults(raw["distortion"], &f.Distortion, Distortion{SinScale: 1, CosScale: 1, TanScale: 1, Scale: 1}),
-		withDefaults(raw["channelMix"], &f.ChannelMix, ChannelMix{LeftToLeft: 1, RightToRight: 1}),
-		withDefaults(raw["lowPass"], &f.LowPass, LowPass{Smoothing: 20}),
+		withDefaults(raw.Karaoke, &f.Karaoke, Karaoke{Level: 1, MonoLevel: 1, FilterBand: 220, FilterWidth: 100}),
+		withDefaults(raw.Timescale, &f.Timescale, Timescale{Speed: 1, Pitch: 1, Rate: 1}),
+		withDefaults(raw.Tremolo, &f.Tremolo, Tremolo{Frequency: 2, Depth: 0.5}),
+		withDefaults(raw.Vibrato, &f.Vibrato, Vibrato{Frequency: 2, Depth: 0.5}),
+		withDefaults(raw.Distortion, &f.Distortion, Distortion{SinScale: 1, CosScale: 1, TanScale: 1, Scale: 1}),
+		withDefaults(raw.ChannelMix, &f.ChannelMix, ChannelMix{LeftToLeft: 1, RightToRight: 1}),
+		withDefaults(raw.LowPass, &f.LowPass, LowPass{Smoothing: 20}),
 	)
 }
 

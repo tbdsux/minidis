@@ -29,4 +29,8 @@ func TestFiltersDefaults(t *testing.T) {
 	if want := `{"karaoke":{"level":1,"monoLevel":0},"tremolo":{"frequency":4},"vibrato":{"frequency":4}}`; string(b) != want {
 		t.Errorf("marshal = %s, want %s: zero depths and karaoke band left to the node's defaults", b, want)
 	}
+	// Keys match the fields as encoding/json matches them, whatever their case.
+	if err := json.Unmarshal([]byte(`{"Timescale":{"pitch":2}}`), &f); err != nil || *f.Timescale != (Timescale{Speed: 1, Pitch: 2, Rate: 1}) {
+		t.Errorf("Timescale = %+v, %v", f.Timescale, err)
+	}
 }
