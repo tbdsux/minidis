@@ -317,6 +317,25 @@ esac
 	}
 }
 
+// TestFFmpegFailureStopsYTDLP checks that a read returns ffmpeg's error when
+// ffmpeg fails while yt-dlp, downloading, writes nothing.
+func TestFFmpegFailureStopsYTDLP(t *testing.T) {
+	dir := t.TempDir()
+	ffmpeg, ytdlp := filepath.Join(dir, "ffmpeg"), filepath.Join(dir, "yt-dlp")
+	os.WriteFile(ffmpeg, []byte("#!/bin/sh\necho 'bad filter' >&2\nexit 1\n"), 0o755)
+	os.WriteFile(ytdlp, []byte("#!/bin/sh\necho 'WARNING: slow' >&2\nexec sleep 30\n"), 0o755)
+	f := &FFmpeg{FFmpeg: ffmpeg, YTDLP: ytdlp}
+	fr, err := f.Open(context.Background(), TrackInfo{Identifier: "https://youtu.be/abc"}, 0, 100, Filters{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fr.Close()
+	start := time.Now()
+	if _, err := fr.ReadFrame(); err == nil || !strings.Contains(err.Error(), "bad filter") || time.Since(start) > 10*time.Second {
+		t.Errorf("read = %v after %v, want ffmpeg's error at once", err, time.Since(start))
+	}
+}
+
 func TestTailKeepsTheEnd(t *testing.T) {
 	var tl tail
 	tl.Write(bytes.Repeat([]byte("x"), tailSize))

@@ -435,9 +435,14 @@ func (s *ffStream) wait() error {
 			ffErr = s.cmd.Wait()
 		}
 		if s.dl != nil {
+			if ffErr != nil {
+				// yt-dlp learns ffmpeg is gone only when it next writes, which a download or a retry can put off.
+				s.dl.Process.Kill()
+			}
 			err := s.dl.Wait()
 			os.RemoveAll(s.dl.Dir)
-			if err != nil && len(s.dlStderr.b) > 0 {
+			// Exited: a yt-dlp that failed on its own, not one killed above or by Close.
+			if err != nil && s.dl.ProcessState.Exited() && len(s.dlStderr.b) > 0 {
 				s.waitErr = fmt.Errorf("yt-dlp: %v: %s", err, bytes.TrimSpace(s.dlStderr.b))
 				return
 			}
