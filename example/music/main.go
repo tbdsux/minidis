@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/tbdsux/minidis"
@@ -25,49 +24,6 @@ import (
 	"github.com/tbdsux/minidis/discord/client"
 	"github.com/tbdsux/minidis/lavalink"
 )
-
-// queues holds the tracks waiting in each guild; the head is playing.
-type queues struct {
-	mu     sync.Mutex
-	tracks map[string][]*lavalink.Track
-}
-
-// add queues t and reports whether it is the only one, so it plays now.
-func (q *queues) add(guildID string, t *lavalink.Track) bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.tracks[guildID] = append(q.tracks[guildID], t)
-	return len(q.tracks[guildID]) == 1
-}
-
-// next drops the playing track and returns the one after it, or nil.
-func (q *queues) next(guildID string) *lavalink.Track {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if len(q.tracks[guildID]) > 0 {
-		q.tracks[guildID] = q.tracks[guildID][1:]
-	}
-	if len(q.tracks[guildID]) == 0 {
-		return nil
-	}
-	return q.tracks[guildID][0]
-}
-
-// current returns the playing track, or nil.
-func (q *queues) current(guildID string) *lavalink.Track {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if len(q.tracks[guildID]) == 0 {
-		return nil
-	}
-	return q.tracks[guildID][0]
-}
-
-func (q *queues) clear(guildID string) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	delete(q.tracks, guildID)
-}
 
 func main() {
 	bot := minidis.New(os.Getenv("TOKEN"))
@@ -78,26 +34,20 @@ func main() {
 	ll := lavalink.New(cmp.Or(os.Getenv("NODE_URL"), "http://localhost:2333"), os.Getenv("NODE_PASSWORD"))
 	ll.Attach(bot.Session)
 
-	q := &queues{tracks: map[string][]*lavalink.Track{}}
+	var q lavalink.Queue
 	ll.OnEvent(func(e *lavalink.Event) {
-		// Handlers run on the client's reading goroutine: don't let a stalled node hold it.
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		switch {
-		case e.Type == lavalink.TrackExceptionEvent:
+		if e.Type == lavalink.TrackExceptionEvent {
 			log.Printf("guild %s: %s failed: %v", e.GuildID, e.Track.Info.Title, e.Exception)
-		case e.Type == lavalink.TrackEndEvent && e.Reason == lavalink.EndCleanup:
-			// The node restarted or dropped the session: play the track again.
-			if t := q.current(e.GuildID); t != nil {
-				if err := ll.Play(ctx, e.GuildID, t); err != nil {
-					log.Printf("guild %s: play again: %v", e.GuildID, err)
-				}
-			}
-		case e.MayStartNext():
-			if t := q.next(e.GuildID); t != nil {
-				if err := ll.Play(ctx, e.GuildID, t); err != nil {
-					log.Printf("guild %s: play next: %v", e.GuildID, err)
-				}
+		}
+		// The next track when one finished, or the same one again when the node
+		// restarted or dropped the session.
+		if t := q.Next(e); t != nil {
+			// Handlers run on the client's reading goroutine: don't let a stalled node hold it.
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := ll.Play(ctx, e.GuildID, t); err != nil {
+				log.Printf("guild %s: play %s: %v", e.GuildID, t.Info.Title, err)
+				q.Clear(e.GuildID) // else the queue waits on a track that isn't playing
 			}
 		}
 	})
@@ -128,14 +78,29 @@ func main() {
 			if err := ll.Join(c.GuildID, vs.ChannelID); err != nil {
 				return err
 			}
-			if !q.add(c.GuildID, track) {
+			if !q.Add(c.GuildID, track) {
 				return c.Edit("Queued **" + track.Info.Title + "**.")
 			}
 			if err := ll.Play(c, c.GuildID, track); err != nil {
-				q.clear(c.GuildID)
+				q.Clear(c.GuildID)
 				return err
 			}
 			return c.Edit("Playing **" + track.Info.Title + "**.")
+		},
+	})
+
+	bot.AddCommand(&minidis.Command{
+		Name:        "loop",
+		Description: "Repeats the track or the queue.",
+		Options: []*discord.ApplicationCommandOption{{
+			Type: discord.ApplicationCommandOptionInteger, Name: "mode", Description: "What to repeat", Required: true,
+			Choices: []*discord.ApplicationCommandOptionChoice{
+				{Name: "off", Value: lavalink.LoopOff}, {Name: "track", Value: lavalink.LoopTrack}, {Name: "queue", Value: lavalink.LoopQueue},
+			},
+		}},
+		Execute: func(c *minidis.Context) error {
+			q.SetLoop(c.GuildID, lavalink.Loop(c.Int("mode")))
+			return c.Reply("Loop set.")
 		},
 	})
 
@@ -146,13 +111,14 @@ func main() {
 		{"pause", "Pauses the music.", "Paused.", func(ctx context.Context, g string) error { return ll.Pause(ctx, g, true) }},
 		{"resume", "Resumes the music.", "Resumed.", func(ctx context.Context, g string) error { return ll.Pause(ctx, g, false) }},
 		{"skip", "Plays the next track in the queue.", "Skipped.", func(ctx context.Context, g string) error {
-			if t := q.next(g); t != nil {
+			if t := q.Skip(g); t != nil {
 				return ll.Play(ctx, g, t)
 			}
 			return ll.Stop(ctx, g)
 		}},
+		{"shuffle", "Shuffles the queue.", "Shuffled.", func(_ context.Context, g string) error { q.Shuffle(g); return nil }},
 		{"leave", "Stops and leaves the voice channel.", "Bye!", func(ctx context.Context, g string) error {
-			q.clear(g)
+			q.Clear(g)
 			return ll.Leave(ctx, g)
 		}},
 	} {
