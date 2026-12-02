@@ -408,6 +408,43 @@ func TestSeekAndVolumeRestart(t *testing.T) {
 	h.next("TrackEndEvent") // and no TrackStart/End came from the restarts
 }
 
+func TestEndTime(t *testing.T) {
+	h := newHarness(t)
+	h.join()
+	h.patch(map[string]any{"track": map[string]any{"encoded": encoded("long")}, "endTime": 100})
+	h.wantOpen("long@0 v100")
+	h.next("TrackStartEvent")
+	if end := h.next("TrackEndEvent"); end["reason"] != "finished" {
+		t.Fatalf("end = %v, want finished at the end time", end)
+	}
+
+	// A new track drops the end time of the one it replaces, and null clears
+	// the playing track's.
+	h.patch(map[string]any{"track": map[string]any{"encoded": encoded("long")}, "endTime": 300})
+	h.wantOpen("long@0 v100")
+	h.next("TrackStartEvent")
+	h.patch(map[string]any{"track": map[string]any{"encoded": encoded("other")}})
+	if end := h.next("TrackEndEvent"); end["reason"] != "replaced" {
+		t.Fatalf("end = %v", end)
+	}
+	h.wantOpen("other@0 v100")
+	h.next("TrackStartEvent")
+	h.patch(map[string]any{"endTime": 300})
+	h.patch(map[string]any{"endTime": nil})
+	for h.next("playerUpdate")["state"].(map[string]any)["position"].(float64) < 400 { // fails on a TrackEndEvent
+	}
+	h.patch(map[string]any{"endTime": 1}) // already passed
+	if end := h.next("TrackEndEvent"); end["reason"] != "finished" {
+		t.Fatalf("end = %v, want finished at once", end)
+	}
+
+	for _, v := range []int{0, -1} {
+		if code, _ := h.do("PATCH", "/v4/sessions/"+h.sid+"/players/42", map[string]any{"endTime": v}); code != 400 {
+			t.Errorf("endTime %d = %d, want 400", v, code)
+		}
+	}
+}
+
 func TestLoadFailedAndStuck(t *testing.T) {
 	h := newHarness(t)
 	h.join()

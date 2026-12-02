@@ -71,9 +71,13 @@ type PlayerInfo struct {
 type UpdatePlayer struct {
 	Track    *UpdateTrack `json:"track,omitempty"`
 	Position *int64       `json:"position,omitempty"` // ms
-	Volume   *int         `json:"volume,omitempty"`   // 0-1000, 100 is unchanged
-	Paused   *bool        `json:"paused,omitempty"`
-	Voice    *VoiceState  `json:"voice,omitempty"`
+	// EndTime finishes the track at this position in ms, with EndFinished.
+	// It applies to the new Track, or else to the playing one; a track
+	// played later has none.
+	EndTime *int64      `json:"endTime,omitempty"`
+	Volume  *int        `json:"volume,omitempty"` // 0-1000, 100 is unchanged
+	Paused  *bool       `json:"paused,omitempty"`
+	Voice   *VoiceState `json:"voice,omitempty"`
 }
 
 // UpdateTrack sets the track by Encoded, or by an Identifier the node loads.

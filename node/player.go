@@ -35,6 +35,7 @@ type player struct {
 
 	mu        sync.Mutex
 	track     *Track
+	endTime   time.Duration // where the track finishes; 0 for its end
 	volume    int
 	paused    bool
 	voice     VoiceState
@@ -107,18 +108,25 @@ func (p *player) update(u *UpdatePlayer, track *Track, stop, noReplace bool) {
 		v := min(max(*u.Volume, 0), 1000)
 		volumeChanged, p.volume = v != p.volume, v
 	}
+	var end time.Duration
+	if u.EndTime.Value != nil {
+		end = time.Duration(*u.EndTime.Value) * time.Millisecond
+	}
+	if u.EndTime.Set && track == nil && !stop {
+		p.endTime = end // for the playing track; a new one gets its own
+	}
 	playing := p.track != nil
 	p.mu.Unlock()
 
 	switch {
 	case stop:
-		p.replace(nil, 0, "stopped")
+		p.replace(nil, 0, 0, "stopped")
 	case track != nil && !(noReplace && playing):
 		var pos time.Duration
 		if u.Position != nil {
 			pos = time.Duration(*u.Position) * time.Millisecond
 		}
-		p.replace(track, pos, "replaced")
+		p.replace(track, pos, end, "replaced")
 	case u.Position != nil:
 		p.restart(time.Duration(*u.Position) * time.Millisecond)
 	case volumeChanged:
@@ -139,15 +147,16 @@ func (p *player) detachStream() *stream {
 	return st
 }
 
-// replace ends the current track with reason and starts t (nil to stop).
-func (p *player) replace(t *Track, pos time.Duration, reason string) {
+// replace ends the current track with reason and starts t (nil to stop),
+// to finish at end unless that is 0.
+func (p *player) replace(t *Track, pos, end time.Duration, reason string) {
 	p.detachStream()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if old := p.track; old != nil {
 		p.s.send(event("TrackEndEvent", p.guildID, map[string]any{"track": old, "reason": reason}))
 	}
-	p.track = t
+	p.track, p.endTime = t, end
 	if t != nil && !p.destroyed {
 		p.startLocked(pos, true)
 	}
@@ -207,6 +216,7 @@ func (p *player) run(ctx context.Context, st *stream, t *Track, volume int, anno
 		return
 	}
 	defer fr.Close()
+	defer st.cancel() // first, so the reader below stops waiting to hand over a frame
 
 	frames := make(chan []byte, 50)
 	var readErr error
@@ -264,8 +274,12 @@ func (p *player) run(ctx context.Context, st *stream, t *Track, volume int, anno
 		case <-tick.C:
 		}
 		p.mu.Lock()
-		c, paused := p.conn, p.paused
+		c, paused, end := p.conn, p.paused, p.endTime
 		p.mu.Unlock()
+		if end > 0 && st.position() >= end {
+			p.end(st, t, nil) // finished, as Lavalink reports an end time
+			return
+		}
 		if c != conn {
 			conn, speaking = c, false
 		}

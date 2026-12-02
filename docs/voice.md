@@ -80,7 +80,7 @@ The player methods all take the guild ID:
 | `Stop`, `Pause(…, bool)`, `Seek(…, time.Duration)`, `SetVolume(…, percent)` | Control the player. |
 | `Player(ctx, guild)` | Returns the player's track, position, volume and connection state. |
 | `Leave(ctx, guild)` | Leaves the voice channel and destroys the player. |
-| `UpdatePlayer(ctx, guild, *UpdatePlayer, noReplace)` | Changes several things in one request. |
+| `UpdatePlayer(ctx, guild, *UpdatePlayer, noReplace)` | Changes several things in one request, such as a track and its `EndTime`, the position where it finishes. |
 
 ## Events and queues
 
@@ -113,7 +113,7 @@ Discord has required DAVE, its end-to-end encryption for voice, since March 2026
 
 ## Not supported yet
 
-- **Sources and filters:** playlists from sites other than YouTube, such as SoundCloud sets, audio filters, and `endTime`.
+- **Sources and filters:** playlists from sites other than YouTube, such as SoundCloud sets, and audio filters.
 - **Receiving audio** from Discord.
 - **Track decoding.** Encoded tracks from the minidis node are base64 JSON rather than Lavalink's binary format. Lavalink clients that decode tracks themselves can't read them; clients that treat them as opaque strings work.
 - **CPU load** in the node's stats is always 0.

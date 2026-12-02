@@ -42,13 +42,13 @@ func decodeTrack(encoded string) (*Track, error) {
 	return t, nil
 }
 
-// nullString tells an absent field (Set false) from an explicit null (Value nil).
-type nullString struct {
+// nullable tells an absent field (Set false) from an explicit null (Value nil).
+type nullable[T any] struct {
 	Set   bool
-	Value *string
+	Value *T
 }
 
-func (n *nullString) UnmarshalJSON(b []byte) error {
+func (n *nullable[T]) UnmarshalJSON(b []byte) error {
 	n.Set = true
 	if string(b) == "null" {
 		return nil
@@ -59,16 +59,17 @@ func (n *nullString) UnmarshalJSON(b []byte) error {
 // UpdatePlayer is the PATCH /v4/sessions/{sessionId}/players/{guildId} body.
 type UpdatePlayer struct {
 	Track *struct {
-		Encoded    nullString      `json:"encoded"`
-		Identifier *string         `json:"identifier"`
-		UserData   json.RawMessage `json:"userData"`
+		Encoded    nullable[string] `json:"encoded"`
+		Identifier *string          `json:"identifier"`
+		UserData   json.RawMessage  `json:"userData"`
 	} `json:"track"`
-	EncodedTrack nullString  `json:"encodedTrack"` // deprecated in Lavalink, still sent by older clients
-	Identifier   *string     `json:"identifier"`   // deprecated
-	Position     *int64      `json:"position"`
-	Volume       *int        `json:"volume"`
-	Paused       *bool       `json:"paused"`
-	Voice        *VoiceState `json:"voice"`
+	EncodedTrack nullable[string] `json:"encodedTrack"` // deprecated in Lavalink, still sent by older clients
+	Identifier   *string          `json:"identifier"`   // deprecated
+	Position     *int64           `json:"position"`
+	EndTime      nullable[int64]  `json:"endTime"` // ms; the track finishes there, null clears it
+	Volume       *int             `json:"volume"`
+	Paused       *bool            `json:"paused"`
+	Voice        *VoiceState      `json:"voice"`
 }
 
 // event builds a WebSocket "event" message.

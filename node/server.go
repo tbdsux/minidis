@@ -7,7 +7,7 @@
 // YouTube links, links to other sites yt-dlp supports, and "ytsearch:",
 // "ytmsearch:" and "scsearch:" searches through yt-dlp; and files under
 // Config.Source's local directory), /v4/decodetrack(s),
-// players (GET/PATCH/DELETE: track, position, volume, paused, voice),
+// players (GET/PATCH/DELETE: track, position, endTime, volume, paused, voice),
 // PATCH /v4/sessions/{id} (resuming and its timeout), and the WebSocket ops
 // ready, playerUpdate, stats and event. A session with resuming on keeps its
 // players playing for the timeout after its WebSocket drops, queues their
@@ -355,6 +355,10 @@ func (s *Server) handleUpdatePlayer(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.Position != nil && *u.Position < 0 {
 		writeError(w, r, http.StatusBadRequest, "position must not be negative")
+		return
+	}
+	if u.EndTime.Value != nil && *u.EndTime.Value <= 0 {
+		writeError(w, r, http.StatusBadRequest, "end time must be greater than 0")
 		return
 	}
 	if u.Voice != nil && (u.Voice.Token == "" || u.Voice.Endpoint == "" || u.Voice.SessionID == "" || u.Voice.ChannelID == "") {
