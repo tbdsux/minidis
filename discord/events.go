@@ -483,18 +483,18 @@ type SoundboardSounds struct {
 	GuildID          string             `json:"guild_id"`
 }
 
-// EntitlementCreate is the ENTITLEMENT_CREATE gateway event.
+// EntitlementCreate is the ENTITLEMENT_CREATE gateway and webhook event.
 type EntitlementCreate struct {
 	*Entitlement
 }
 
-// EntitlementUpdate is the ENTITLEMENT_UPDATE gateway event.
+// EntitlementUpdate is the ENTITLEMENT_UPDATE gateway and webhook event.
 type EntitlementUpdate struct {
 	*Entitlement
 }
 
-// EntitlementDelete is the ENTITLEMENT_DELETE gateway event, sent when an
-// entitlement is refunded or removed, not when it expires.
+// EntitlementDelete is the ENTITLEMENT_DELETE gateway and webhook event, sent
+// when an entitlement is refunded or removed, not when it expires.
 type EntitlementDelete struct {
 	*Entitlement
 }
