@@ -35,6 +35,9 @@
 // add to Discord's count of invalid requests. Path parameters are escaped, so
 // an ID taken from user input cannot change the path. Use WithAuditLogReason
 // to record a reason in a guild's audit log.
+//
+// OAuth2Config and the Session's OAuth2 methods get the access token of a
+// user who authorized the app, for endpoints that act as that user.
 package client
 
 import (
@@ -70,7 +73,9 @@ const (
 // they may run concurrently. A handler that panics is logged and does not stop
 // the bot.
 type Session struct {
-	Token   string // the full Authorization value, including the "Bot " prefix
+	// Token is the full Authorization value: "Bot " and the bot's token, or
+	// "Bearer " and a user's OAuth2 access token.
+	Token   string
 	Intents discord.Intent
 
 	// TotalShards is how many shards the bot's guilds are split into, each
@@ -148,7 +153,9 @@ type Session struct {
 
 func (s *Session) logger() *slog.Logger { return cmp.Or(s.Logger, slog.Default()) }
 
-// New creates a Session. token is the full Authorization value, such as "Bot abc123".
+// New creates a Session. token is the full Authorization value, such as
+// "Bot abc123", or "Bearer " and an OAuth2 access token to call the API as the
+// user who granted it; such a Session has rate limits of its own.
 func New(token string) *Session {
 	return &Session{
 		Token:      token,

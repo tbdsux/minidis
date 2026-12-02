@@ -217,7 +217,8 @@ func (s *Session) send(ctx context.Context, method, path, contentType string, pa
 	// sent once, so they must not queue behind each other. Webhook routes with
 	// a token, such as interaction followups, are not bound by it either.
 	limited := !strings.HasPrefix(path, "/interactions/")
-	tokenRoute := !limited || isWebhookTokenPath(path)
+	_, clientAuth := ctx.Value(clientAuthKey{}).(string)
+	tokenRoute := !limited || isWebhookTokenPath(path) || clientAuth
 
 	// A rejected bot token stays rejected, and every further request would
 	// count against Discord's limit on invalid requests.
@@ -386,7 +387,9 @@ func (s *Session) roundTrip(ctx context.Context, bot bool, method, path, content
 		return 0, nil, nil, unwrapURLError(err)
 	}
 
-	if bot && s.Token != "" {
+	if auth, ok := ctx.Value(clientAuthKey{}).(string); ok {
+		req.Header.Set("Authorization", auth)
+	} else if bot && s.Token != "" {
 		req.Header.Set("Authorization", s.Token)
 	}
 	req.Header.Set("User-Agent", s.UserAgent)
@@ -506,9 +509,8 @@ func (s *Session) ApplicationCommandEdit(ctx context.Context, appID, guildID, co
 }
 
 // GuildApplicationCommandsPermissions lists the permission overwrites of an
-// app's commands in a guild. Editing them needs a user's Bearer token with the
-// applications.commands.permissions.update scope, which a bot token cannot
-// provide, so it has no typed method; use Request with such a Session.
+// app's commands in a guild. See ApplicationCommandPermissionsEdit about
+// editing them.
 func (s *Session) GuildApplicationCommandsPermissions(ctx context.Context, appID, guildID string) ([]*discord.GuildApplicationCommandPermissions, error) {
 	if guildID == "" {
 		return nil, errNoPermissionGuild
@@ -531,6 +533,24 @@ func (s *Session) ApplicationCommandPermissions(ctx context.Context, appID, guil
 		return nil, err
 	}
 	return out, nil
+}
+
+// ApplicationCommandPermissionsEdit replaces the permission overwrites of one
+// command in a guild, up to 100. It needs a Session with the Bearer token of a
+// user who can manage the guild and its roles, with the
+// applications.commands.permissions.update scope: a bot token is refused.
+func (s *Session) ApplicationCommandPermissionsEdit(ctx context.Context, appID, guildID, commandID string, permissions []*discord.ApplicationCommandPermission) (*discord.GuildApplicationCommandPermissions, error) {
+	if guildID == "" {
+		return nil, errNoPermissionGuild
+	}
+	if permissions == nil {
+		permissions = []*discord.ApplicationCommandPermission{}
+	}
+
+	body := struct {
+		Permissions []*discord.ApplicationCommandPermission `json:"permissions"`
+	}{permissions}
+	return call[*discord.GuildApplicationCommandPermissions](ctx, s, http.MethodPut, commandsPath(appID, guildID)+"/"+esc(commandID)+"/permissions", body)
 }
 
 // errNoPermissionGuild is returned for permissions without a guild: they only
