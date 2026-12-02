@@ -136,7 +136,7 @@ func (p *player) update(u *UpdatePlayer, track *Track, stop, noReplace bool) {
 			pos = time.Duration(*u.Position) * time.Millisecond
 		}
 		p.replace(track, pos, end, "replaced")
-	case u.Position != nil:
+	case u.Position != nil && track == nil: // as in Lavalink, a position with a track is for that track only
 		p.restart(time.Duration(*u.Position) * time.Millisecond)
 	case volumeChanged || filtersChanged:
 		p.restart(-1)

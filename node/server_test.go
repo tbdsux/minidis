@@ -393,7 +393,8 @@ func TestPauseReplaceStop(t *testing.T) {
 	h.next("TrackStartEvent")
 
 	h.patch(map[string]any{"track": map[string]any{"encoded": encoded("x")}}) // noReplace keeps "other"
-	code, _ := h.do("PATCH", "/v4/sessions/"+h.sid+"/players/42?noReplace=true", map[string]any{"track": map[string]any{"encoded": encoded("y")}})
+	// The position is for "y" only, so it doesn't seek "x" either.
+	code, _ := h.do("PATCH", "/v4/sessions/"+h.sid+"/players/42?noReplace=true", map[string]any{"track": map[string]any{"encoded": encoded("y")}, "position": 5000})
 	if code != 200 {
 		t.Fatal(code)
 	}
