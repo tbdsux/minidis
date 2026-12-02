@@ -118,6 +118,16 @@ func (q *Queue) SetLoop(guildID string, l Loop) {
 	q.guild(guildID, true).loop = l
 }
 
+// Loop returns what the guild plays after a track finishes.
+func (q *Queue) Loop(guildID string) Loop {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if g := q.guild(guildID, false); g != nil {
+		return g.loop
+	}
+	return LoopOff
+}
+
 // Skip moves past the current track, even with LoopTrack, and returns the
 // new current track, or nil when the queue is empty. With LoopQueue the
 // skipped track goes to the end.

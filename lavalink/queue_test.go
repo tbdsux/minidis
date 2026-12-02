@@ -141,6 +141,17 @@ func TestQueueForgetsEmpty(t *testing.T) {
 	}
 }
 
+func TestQueueLoop(t *testing.T) {
+	var q Queue
+	if q.Loop("g") != LoopOff {
+		t.Error("Loop of an unknown guild isn't LoopOff")
+	}
+	q.SetLoop("g", LoopQueue)
+	if q.Loop("g") != LoopQueue {
+		t.Error("Loop doesn't return what SetLoop set")
+	}
+}
+
 func TestQueueSkip(t *testing.T) {
 	var q Queue
 	if q.Skip("g") != nil {
