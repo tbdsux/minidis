@@ -34,9 +34,10 @@ func (s *Server) cpuLoad() (system, node float64) {
 		return last.systemLoad, last.nodeLoad
 	}
 	s.cpu = takeCPUSample()
-	s.cpu.nodeLoad = min(float64(s.cpu.process-last.process)/float64(s.cpu.at.Sub(last.at))/float64(runtime.NumCPU()), 1)
-	if s.cpu.total > last.total {
-		s.cpu.systemLoad = float64(s.cpu.busy-last.busy) / float64(s.cpu.total-last.total)
+	// Clamped, as a failed read gives 0 and /proc/stat's iowait can go back.
+	s.cpu.nodeLoad = clamp(float64(s.cpu.process-last.process)/float64(s.cpu.at.Sub(last.at))/float64(runtime.NumCPU()), 0, 1)
+	if s.cpu.total > last.total && s.cpu.busy >= last.busy {
+		s.cpu.systemLoad = min(float64(s.cpu.busy-last.busy)/float64(s.cpu.total-last.total), 1)
 	}
 	return s.cpu.systemLoad, s.cpu.nodeLoad
 }
