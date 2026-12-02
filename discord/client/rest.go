@@ -509,9 +509,8 @@ func (s *Session) ApplicationCommandEdit(ctx context.Context, appID, guildID, co
 }
 
 // GuildApplicationCommandsPermissions lists the permission overwrites of an
-// app's commands in a guild. Editing them needs a user's Bearer token with the
-// applications.commands.permissions.update scope, which a bot token cannot
-// provide, so it has no typed method; use Request with such a Session.
+// app's commands in a guild. See ApplicationCommandPermissionsEdit about
+// editing them.
 func (s *Session) GuildApplicationCommandsPermissions(ctx context.Context, appID, guildID string) ([]*discord.GuildApplicationCommandPermissions, error) {
 	if guildID == "" {
 		return nil, errNoPermissionGuild
@@ -534,6 +533,24 @@ func (s *Session) ApplicationCommandPermissions(ctx context.Context, appID, guil
 		return nil, err
 	}
 	return out, nil
+}
+
+// ApplicationCommandPermissionsEdit replaces the permission overwrites of one
+// command in a guild, up to 100. It needs a Session with the Bearer token of a
+// user who can manage the guild and its roles, with the
+// applications.commands.permissions.update scope: a bot token is refused.
+func (s *Session) ApplicationCommandPermissionsEdit(ctx context.Context, appID, guildID, commandID string, permissions []*discord.ApplicationCommandPermission) (*discord.GuildApplicationCommandPermissions, error) {
+	if guildID == "" {
+		return nil, errNoPermissionGuild
+	}
+	if permissions == nil {
+		permissions = []*discord.ApplicationCommandPermission{}
+	}
+
+	body := struct {
+		Permissions []*discord.ApplicationCommandPermission `json:"permissions"`
+	}{permissions}
+	return call[*discord.GuildApplicationCommandPermissions](ctx, s, http.MethodPut, commandsPath(appID, guildID)+"/"+esc(commandID)+"/permissions", body)
 }
 
 // errNoPermissionGuild is returned for permissions without a guild: they only

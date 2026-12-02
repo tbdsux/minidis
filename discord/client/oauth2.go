@@ -179,3 +179,33 @@ func (s *Session) oauth2Post(ctx context.Context, c *OAuth2Config, path string, 
 	}
 	return err
 }
+
+// CurrentAuthorization returns what the session's Bearer token was granted:
+// its app, scopes and expiry, and with the identify scope, its user.
+func (s *Session) CurrentAuthorization(ctx context.Context) (*discord.OAuth2Authorization, error) {
+	return fetch[*discord.OAuth2Authorization](ctx, s, "/oauth2/@me")
+}
+
+// CurrentUserConnections lists the accounts the session's user linked to
+// Discord. It needs a Bearer token with the connections scope.
+func (s *Session) CurrentUserConnections(ctx context.Context) ([]*discord.Connection, error) {
+	return fetch[[]*discord.Connection](ctx, s, "/users/@me/connections")
+}
+
+func roleConnectionPath(appID string) string {
+	return "/users/@me/applications/" + esc(appID) + "/role-connection"
+}
+
+// CurrentUserRoleConnection returns what an app reports about the session's
+// user for its linked roles. It needs a Bearer token for that app with the
+// role_connections.write scope.
+func (s *Session) CurrentUserRoleConnection(ctx context.Context, appID string) (*discord.ApplicationRoleConnection, error) {
+	return fetch[*discord.ApplicationRoleConnection](ctx, s, roleConnectionPath(appID))
+}
+
+// CurrentUserRoleConnectionSet replaces what an app reports about the
+// session's user for its linked roles. It needs a Bearer token for that app
+// with the role_connections.write scope.
+func (s *Session) CurrentUserRoleConnectionSet(ctx context.Context, appID string, conn *discord.ApplicationRoleConnection) (*discord.ApplicationRoleConnection, error) {
+	return call[*discord.ApplicationRoleConnection](ctx, s, http.MethodPut, roleConnectionPath(appID), conn)
+}

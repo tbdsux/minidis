@@ -45,6 +45,14 @@ func (s *Session) GuildMembersSearch(ctx context.Context, guildID, search string
 	return fetch[[]*discord.Member](ctx, s, path)
 }
 
+// GuildMemberAdd adds a user to a guild with their OAuth2 access token, which
+// needs the guilds.join scope. It is called with the bot's Session, the bot
+// being in the guild with the Create Instant Invite permission. It returns
+// nil if the user is already a member.
+func (s *Session) GuildMemberAdd(ctx context.Context, guildID, userID string, params *discord.GuildMemberAddParams) (*discord.Member, error) {
+	return call[*discord.Member](ctx, s, http.MethodPut, memberPath(guildID, userID), params)
+}
+
 // GuildMemberEdit changes a member: their nickname, roles, timeout, or
 // their state in a voice channel.
 func (s *Session) GuildMemberEdit(ctx context.Context, guildID, userID string, params *discord.MemberParams) (*discord.Member, error) {
