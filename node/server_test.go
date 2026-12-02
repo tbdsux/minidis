@@ -725,8 +725,10 @@ func TestResumingOffEndsWaitingSession(t *testing.T) {
 	if code, _ := h.do("PATCH", "/v4/sessions/"+sid, map[string]any{"timeout": int64(1) << 62}); code != 400 {
 		t.Fatalf("overflowing timeout = %d", code)
 	}
-	if code, _ := h.do("PATCH", "/v4/sessions/"+sid+"/players/42", map[string]any{"position": -1}); code != 400 {
-		t.Fatalf("negative position = %d", code)
+	for _, body := range []map[string]any{{"position": -1}, {"position": int64(1) << 62}, {"endTime": int64(1) << 62}} {
+		if code, _ := h.do("PATCH", "/v4/sessions/"+sid+"/players/42", body); code != 400 {
+			t.Fatalf("%v = %d, want 400", body, code)
+		}
 	}
 	h.do("PATCH", "/v4/sessions/"+sid, map[string]any{"resuming": true, "timeout": 60})
 	c := h.join()

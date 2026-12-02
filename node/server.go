@@ -359,12 +359,13 @@ func (s *Server) handleUpdatePlayer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid body: "+err.Error())
 		return
 	}
-	if u.Position != nil && *u.Position < 0 {
-		writeError(w, r, http.StatusBadRequest, "position must not be negative")
+	const maxMs = int64(math.MaxInt64 / time.Millisecond)
+	if u.Position != nil && (*u.Position < 0 || *u.Position > maxMs) {
+		writeError(w, r, http.StatusBadRequest, "position must not be negative and must fit in a duration")
 		return
 	}
-	if u.EndTime.Value != nil && *u.EndTime.Value <= 0 {
-		writeError(w, r, http.StatusBadRequest, "end time must be greater than 0")
+	if u.EndTime.Value != nil && (*u.EndTime.Value <= 0 || *u.EndTime.Value > maxMs) {
+		writeError(w, r, http.StatusBadRequest, "end time must be greater than 0 and fit in a duration")
 		return
 	}
 	if u.Voice != nil && (u.Voice.Token == "" || u.Voice.Endpoint == "" || u.Voice.SessionID == "" || u.Voice.ChannelID == "") {
