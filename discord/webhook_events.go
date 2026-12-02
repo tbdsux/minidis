@@ -142,8 +142,9 @@ type LobbyMessageDelete struct {
 // is in an active Social SDK session.
 type GameDirectMessage struct {
 	*Message
-	LobbyID string   `json:"lobby_id"` // in a linked channel
-	Channel *Channel `json:"channel"`  // with its Recipients
+	LobbyID     string   `json:"lobby_id"`     // in a linked channel
+	Channel     *Channel `json:"channel"`      // with its Recipients
+	RecipientID string   `json:"recipient_id"` // undocumented; in Discord's GAME_DIRECT_MESSAGE_UPDATE example
 }
 
 // GameDirectMessageCreate is the GAME_DIRECT_MESSAGE_CREATE webhook event.

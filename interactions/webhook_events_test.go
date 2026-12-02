@@ -149,7 +149,7 @@ func TestWebhookEventsHandlerDecodesEvents(t *testing.T) {
 		}},
 		{"GAME_DIRECT_MESSAGE_UPDATE", `{"id":"m1","content":"edited","channel_id":"c1","author":{"id":"u1"},"recipient_id":"u2"}`, func(d any) bool {
 			e, ok := d.(*discord.GameDirectMessageUpdate)
-			return ok && e.Content == "edited"
+			return ok && e.Content == "edited" && e.RecipientID == "u2"
 		}},
 		{"GAME_DIRECT_MESSAGE_DELETE", `{"id":"m1","type":0,"content":"hi","channel_id":"c1","author":{"id":"u1"},"timestamp":"2025-08-20T17:01:44.725000+00:00","flags":0,"attachments":[],"components":[]}`, func(d any) bool {
 			e, ok := d.(*discord.GameDirectMessageDelete)
