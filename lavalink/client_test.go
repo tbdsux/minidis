@@ -303,6 +303,8 @@ func TestPlayerRequests(t *testing.T) {
 	end := int64(5000)
 	c.UpdatePlayer(ctx, "1", &UpdatePlayer{Track: &UpdateTrack{Encoded: "E2"}, EndTime: &end}, false)
 	f.want("PATCH", p, `{"track":{"encoded":"E2"},"endTime":5000}`)
+	c.ClearEndTime(ctx, "1")
+	f.want("PATCH", p, `{"endTime":null}`)
 	c.SetFilters(ctx, "1", Filters{Rotation: &Rotation{RotationHz: 0.2}})
 	f.want("PATCH", p, `{"filters":{"rotation":{"rotationHz":0.2}}}`)
 	c.SetFilters(ctx, "1", Filters{})

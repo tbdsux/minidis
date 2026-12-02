@@ -587,6 +587,13 @@ func (c *Client) Stop(ctx context.Context, guildID string) error {
 	return err
 }
 
+// ClearEndTime lets the playing track play to its end, undoing an
+// UpdatePlayer EndTime.
+func (c *Client) ClearEndTime(ctx context.Context, guildID string) error {
+	_, err := c.patch(ctx, guildID, map[string]any{"endTime": nil}, false)
+	return err
+}
+
 // Pause pauses or resumes the player.
 func (c *Client) Pause(ctx context.Context, guildID string, paused bool) error {
 	_, err := c.patch(ctx, guildID, &UpdatePlayer{Paused: &paused}, false)

@@ -74,7 +74,7 @@ type UpdatePlayer struct {
 	Position *int64       `json:"position,omitempty"` // ms
 	// EndTime finishes the track at this position in ms, with EndFinished.
 	// It applies to the new Track, or else to the playing one; a track
-	// played later has none.
+	// played later has none. Client.ClearEndTime removes it.
 	EndTime *int64      `json:"endTime,omitempty"`
 	Volume  *int        `json:"volume,omitempty"` // 0-1000, 100 is unchanged
 	Paused  *bool       `json:"paused,omitempty"`
