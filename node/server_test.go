@@ -274,6 +274,31 @@ func TestAuth(t *testing.T) {
 	}
 }
 
+func TestCPULoad(t *testing.T) {
+	busy, total := parseProcStat([]byte("cpu  100 20 30 800 50 0 0 0 7 0\ncpu0 1 2 3 4 5\n"))
+	if busy != 150 || total != 1000 {
+		t.Errorf("busy, total = %d, %d; want 150, 1000 without idle, iowait and guest", busy, total)
+	}
+	if busy, total := parseProcStat([]byte("intr 1 2 3 4 5")); busy != 0 || total != 0 {
+		t.Errorf("no cpu line = %d, %d", busy, total)
+	}
+
+	s := New(Config{})
+	s.cpu.at = s.cpu.at.Add(-time.Second)
+	for start := time.Now(); time.Since(start) < 50*time.Millisecond; {
+	}
+	st := s.stats()
+	if processCPU() > 0 && (st.CPU.LavalinkLoad <= 0 || st.CPU.LavalinkLoad > 1) {
+		t.Errorf("node load = %v, want some after busy work", st.CPU.LavalinkLoad)
+	}
+	if st.CPU.SystemLoad < 0 || st.CPU.SystemLoad > 1 {
+		t.Errorf("system load = %v", st.CPU.SystemLoad)
+	}
+	if again := s.stats(); again.CPU != st.CPU {
+		t.Errorf("stats a moment later = %+v, want the same loads as %+v", again.CPU, st.CPU)
+	}
+}
+
 func TestLoadAndDecode(t *testing.T) {
 	h := newHarness(t)
 	_, res := h.do("GET", "/v4/loadtracks?identifier=song", nil)

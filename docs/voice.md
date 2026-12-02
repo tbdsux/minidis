@@ -116,4 +116,4 @@ Discord has required DAVE, its end-to-end encryption for voice, since March 2026
 - **Sources and filters:** playlists from sites other than YouTube, such as SoundCloud sets, and audio filters.
 - **Receiving audio** from Discord.
 - **Track decoding.** Encoded tracks from the minidis node are base64 JSON rather than Lavalink's binary format. Lavalink clients that decode tracks themselves can't read them; clients that treat them as opaque strings work.
-- **CPU load** in the node's stats is always 0.
+- **CPU load:** the node's stats leave out the CPU that ffmpeg and yt-dlp use, and have the system's load only on Linux.

@@ -62,6 +62,9 @@ type Server struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
+
+	cpuMu sync.Mutex
+	cpu   cpuSample
 }
 
 func New(cfg Config) *Server {
@@ -87,7 +90,7 @@ func New(cfg Config) *Server {
 		cfg.Logger = slog.Default()
 	}
 	s := &Server{cfg: cfg, log: cfg.Logger, mux: http.NewServeMux(), started: time.Now(), sessions: map[string]*session{},
-		pingPeriod: 15 * time.Second, pongWait: 45 * time.Second}
+		pingPeriod: 15 * time.Second, pongWait: 45 * time.Second, cpu: takeCPUSample()}
 
 	s.mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(Version)) })
 	s.mux.HandleFunc("GET /v4/info", s.handleInfo)
@@ -160,6 +163,7 @@ func (s *Server) stats() Stats {
 	st.Memory.Free = m.Sys - m.HeapAlloc
 	st.Memory.Reservable = m.Sys
 	st.CPU.Cores = runtime.NumCPU()
+	st.CPU.SystemLoad, st.CPU.LavalinkLoad = s.cpuLoad()
 	return st
 }
 
