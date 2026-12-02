@@ -46,14 +46,14 @@ func TestFFmpegInput(t *testing.T) {
 }
 
 func TestFFmpegArgs(t *testing.T) {
-	args := ffmpegArgs("file:/m/a.mp3", "local", 1500*time.Millisecond, 50)
+	args := ffmpegArgs("file:/m/a.mp3", "local", 1500*time.Millisecond, 50, Filters{})
 	joined := strings.Join(args, " ")
 	for _, want := range []string{"-protocol_whitelist file ", "-ss 1.500 -i file:/m/a.mp3", "-af volume=0.50", "-frame_duration 20", "-f ogg"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("args missing %q: %s", want, joined)
 		}
 	}
-	if got := ffmpegArgs("https://x/a", "http", 0, 100); slices.Contains(got, "-ss") || slices.Contains(got, "-af") ||
+	if got := ffmpegArgs("https://x/a", "http", 0, 100, Filters{}); slices.Contains(got, "-ss") || slices.Contains(got, "-af") ||
 		!slices.Contains(got, "http,https,tcp,tls,crypto") {
 		t.Errorf("http args = %v", got)
 	}
@@ -88,7 +88,7 @@ func TestFFmpegIntegration(t *testing.T) {
 				pos      time.Duration
 				min, max int
 			}{{0, 48, 52}, {500 * time.Millisecond, 23, 27}} {
-				fr, err := f.Open(ctx, info, tc.pos, 80)
+				fr, err := f.Open(ctx, info, tc.pos, 80, Filters{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -122,9 +122,9 @@ func TestFFmpegIntegration(t *testing.T) {
 func TestYouTubeInput(t *testing.T) {
 	f := &FFmpeg{}
 	for id, want := range map[string]string{
-		"https://www.youtube.com/watch?v=abc": "youtube",
-		"https://youtu.be/abc":                "youtube",
-		"https://music.youtube.com/watch?v=x": "youtube",
+		"https://www.youtube.com/watch?v=abc": "ytdlp",
+		"https://youtu.be/abc":                "ytdlp",
+		"https://music.youtube.com/watch?v=x": "ytdlp",
 		"https://youtube.com.example/v":       "http",
 		"https://example.com/youtube.com":     "http",
 	} {
@@ -132,7 +132,7 @@ func TestYouTubeInput(t *testing.T) {
 			t.Errorf("input(%q) source = %q, %v; want %q", id, got, err, want)
 		}
 	}
-	args := strings.Join(ffmpegArgs("pipe:0", "youtube", 0, 100), " ")
+	args := strings.Join(ffmpegArgs("pipe:0", "ytdlp", 0, 100, Filters{}), " ")
 	if !strings.Contains(args, "-protocol_whitelist pipe -i pipe:0") {
 		t.Errorf("youtube ffmpeg args = %s", args)
 	}
@@ -142,7 +142,8 @@ func TestYouTubeInput(t *testing.T) {
 }
 
 // TestYouTubeSearch runs Search and LoadPlaylist against a fake yt-dlp that
-// prints a flat list: a video, a live stream and a channel.
+// prints a flat list: a video, a live stream, a YouTube Music song, a
+// channel and a SoundCloud track.
 func TestYouTubeSearch(t *testing.T) {
 	dir := t.TempDir()
 	args := filepath.Join(dir, "args")
@@ -153,7 +154,10 @@ echo '{"_type":"playlist","title":"Mix","entries":[
  {"_type":"url","ie_key":"Youtube","url":"https://www.youtube.com/watch?v=a1","title":"Song","channel":"Band","duration":212.0,
   "thumbnails":[{"url":"https://i.ytimg.com/small.jpg"},{"url":"https://i.ytimg.com/big.jpg"}]},
  {"_type":"url","ie_key":"Youtube","url":"https://www.youtube.com/watch?v=l1","title":"Radio","uploader":"Live","duration":null,"live_status":"is_live"},
- {"_type":"url","ie_key":"YoutubeTab","url":"https://www.youtube.com/@band","title":"Band"}]}'
+ {"_type":"url","ie_key":"Youtube","url":"https://music.youtube.com/watch?v=m1","title":"Tune"},
+ {"_type":"url","ie_key":"YoutubeTab","url":"https://www.youtube.com/@band","title":"Band"},
+ {"_type":"url","ie_key":"Soundcloud","url":"https://api.soundcloud.com/tracks/1","webpage_url":"https://soundcloud.com/band/song",
+  "title":"Cloud","uploader":"Band","duration":30.5}]}'
 `), 0o755)
 	f := &FFmpeg{YTDLP: script}
 	ctx := context.Background()
@@ -166,8 +170,8 @@ echo '{"_type":"playlist","title":"Mix","entries":[
 	if lines := strings.Split(strings.TrimSpace(string(got)), "\n"); lines[len(lines)-2] != "--" || lines[len(lines)-1] != "ytsearch10:-x never gonna" {
 		t.Fatalf("yt-dlp args = %q, want the query after --", lines)
 	}
-	if len(infos) != 2 {
-		t.Fatalf("results = %+v, want the two videos", infos)
+	if len(infos) != 3 {
+		t.Fatalf("results = %+v, want the three videos", infos)
 	}
 	if v := infos[0]; v.Identifier != "https://www.youtube.com/watch?v=a1" || v.Title != "Song" || v.Author != "Band" ||
 		v.Length != 212000 || !v.IsSeekable || v.SourceName != "youtube" || *v.ArtworkURL != "https://i.ytimg.com/big.jpg" {
@@ -176,17 +180,40 @@ echo '{"_type":"playlist","title":"Mix","entries":[
 	if v := infos[1]; !v.IsStream || v.IsSeekable || v.Author != "Live" {
 		t.Errorf("live = %+v", v)
 	}
+	if v := infos[2]; !v.IsStream {
+		t.Errorf("YouTube result without duration = %+v, want a stream", v)
+	}
 
-	if _, err := f.Search(ctx, "https://youtu.be/abc"); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("link searched: %v", err)
+	infos, err = f.Search(ctx, "scsearch:cloud")
+	got, _ = os.ReadFile(args)
+	if err != nil || !strings.HasSuffix(string(got), "--\nscsearch10:cloud\n") {
+		t.Fatalf("scsearch = %v, yt-dlp args %q", err, got)
+	}
+	if len(infos) != 1 || infos[0].Identifier != "https://soundcloud.com/band/song" || infos[0].SourceName != "soundcloud" ||
+		infos[0].Length != 30500 || infos[0].Author != "Band" {
+		t.Fatalf("scsearch results = %+v, want the SoundCloud track by its page", infos)
+	}
+	infos, err = f.Search(ctx, "ytmsearch:a&b")
+	got, _ = os.ReadFile(args)
+	if err != nil || len(infos) != 3 || !strings.HasSuffix(string(got), "--\nhttps://music.youtube.com/search?q=a%26b#songs\n") {
+		t.Fatalf("ytmsearch = %d results, %v, yt-dlp args %q", len(infos), err, got)
+	}
+	if v := infos[2]; v.IsStream || !v.IsSeekable || v.Length != 0 || v.Author != "Unknown artist" {
+		t.Errorf("YouTube Music song = %+v, want a song of unknown length", v)
+	}
+
+	for _, id := range []string{"https://youtu.be/abc", "ytsearch", "spsearch:song"} {
+		if _, err := f.Search(ctx, id); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%q searched: %v", id, err)
+		}
 	}
 	if infos, err := f.Search(ctx, "ytsearch:  "); err != nil || len(infos) != 0 {
 		t.Errorf("empty query = %v, %v", infos, err)
 	}
 
 	name, infos, err := f.LoadPlaylist(ctx, "https://music.youtube.com/playlist?list=PL1")
-	if err != nil || name != "Mix" || len(infos) != 2 || infos[0].Title != "Song" {
-		t.Fatalf("playlist = %q, %+v, %v; want Mix with the two videos", name, infos, err)
+	if err != nil || name != "Mix" || len(infos) != 3 || infos[0].Title != "Song" {
+		t.Fatalf("playlist = %q, %+v, %v; want Mix with the three videos", name, infos, err)
 	}
 	got, _ = os.ReadFile(args)
 	if !strings.HasSuffix(string(got), "--\nhttps://music.youtube.com/playlist?list=PL1\n") {
@@ -201,7 +228,8 @@ echo '{"_type":"playlist","title":"Mix","entries":[
 }
 
 // TestYouTubePipeline runs real ffmpeg behind a fake yt-dlp that prints
-// metadata for -J and streams a tone file for -o -.
+// metadata for -J and streams a tone file for -o -, for a YouTube link and
+// for a web page ffprobe can't read.
 func TestYouTubePipeline(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
@@ -218,8 +246,9 @@ case "$url" in *gone*) echo "ERROR: Video unavailable" >&2; exit 1;; esac
 case " $* " in
 *" --dump-single-json "*)
   case "$url" in *list=*) echo '{"_type":"playlist","entries":[]}';;
-  *) echo '{"title":"Tone","channel":"Test Channel","duration":1.0,"webpage_url":"https://www.youtube.com/watch?v=abc","thumbnail":"https://i.ytimg.com/a.jpg"}';; esac;;
-*" -o - "*) cat "`+tone+`";;
+  *page*) echo '{"title":"Page","uploader":"Cloud","duration":1.0,"extractor_key":"Soundcloud"}';;
+  *) echo '{"title":"Tone","channel":"Test Channel","duration":1.0,"webpage_url":"https://www.youtube.com/watch?v=abc","thumbnail":"https://i.ytimg.com/a.jpg","extractor_key":"Youtube"}';; esac;;
+*" -o - "*) pwd > "`+filepath.Join(dir, "cwd")+`"; echo frag > ./--Frag1; cat "`+tone+`";;
 esac
 `), 0o755)
 	f := &FFmpeg{YTDLP: script}
@@ -233,23 +262,44 @@ esac
 		info.SourceName != "youtube" || *info.URI != "https://www.youtube.com/watch?v=abc" || *info.ArtworkURL != "https://i.ytimg.com/a.jpg" {
 		t.Fatalf("info = %+v", info)
 	}
-	fr, err := f.Open(ctx, info, 0, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := 0
-	for {
-		if _, err := fr.ReadFrame(); err == io.EOF {
-			break
-		} else if err != nil {
+	play := func(info TrackInfo) {
+		t.Helper()
+		fr, err := f.Open(ctx, info, 0, 100, Filters{})
+		if err != nil {
 			t.Fatal(err)
 		}
-		n++
+		n := 0
+		for {
+			if _, err := fr.ReadFrame(); err == io.EOF {
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			n++
+		}
+		fr.Close()
+		if n < 48 || n > 52 {
+			t.Fatalf("%d frames, want about 50", n)
+		}
 	}
-	fr.Close()
-	if n < 48 || n > 52 {
-		t.Fatalf("%d frames, want about 50", n)
+	play(info)
+	cwd, _ := os.ReadFile(filepath.Join(dir, "cwd"))
+	if wd, _ := os.Getwd(); len(cwd) == 0 || strings.TrimSpace(string(cwd)) == wd {
+		t.Fatalf("yt-dlp ran in %q, want a directory of its own", cwd)
 	}
+	if _, err := os.Stat(strings.TrimSpace(string(cwd))); !os.IsNotExist(err) {
+		t.Fatalf("yt-dlp's directory left behind: %v", err)
+	}
+
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("<html><body>a song page</body></html>"))
+	}))
+	defer web.Close()
+	info, err = f.Load(ctx, web.URL+"/page")
+	if err != nil || info.Title != "Page" || info.SourceName != "soundcloud" || info.Identifier != web.URL+"/page" {
+		t.Fatalf("page = %+v, %v; want it loaded through yt-dlp", info, err)
+	}
+	play(info) // through yt-dlp: the fake streams the tone, the page has no audio
 
 	if _, err := f.Load(ctx, "https://www.youtube.com/playlist?list=PL1"); err == nil || !strings.Contains(err.Error(), "playlists") {
 		t.Errorf("playlist = %v", err)
@@ -257,7 +307,7 @@ esac
 	if _, err := f.Load(ctx, "https://youtu.be/gone"); err == nil || !strings.Contains(err.Error(), "Video unavailable") {
 		t.Errorf("unavailable load = %v", err)
 	}
-	fr, err = f.Open(ctx, TrackInfo{Identifier: "https://youtu.be/gone"}, 0, 100)
+	fr, err := f.Open(ctx, TrackInfo{Identifier: "https://youtu.be/gone"}, 0, 100, Filters{})
 	if err != nil {
 		t.Fatal(err)
 	}

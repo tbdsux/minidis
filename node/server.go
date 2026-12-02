@@ -3,10 +3,12 @@
 // existing Lavalink clients) control per-guild players over HTTP while the
 // node does the voice connection, DAVE encryption and ffmpeg decoding.
 //
-// Implemented: /version, /v4/info, /v4/stats, /v4/loadtracks (http(s) URLs,
-// YouTube links and "ytsearch:" searches through yt-dlp, and files under
+// Implemented: /version, /v4/info, /v4/stats, /v4/loadtracks (http(s) URLs;
+// YouTube links, links to other sites yt-dlp supports, and "ytsearch:",
+// "ytmsearch:" and "scsearch:" searches through yt-dlp; and files under
 // Config.Source's local directory), /v4/decodetrack(s),
-// players (GET/PATCH/DELETE: track, position, volume, paused, voice),
+// players (GET/PATCH/DELETE: track, position, endTime, volume, paused,
+// filters, voice),
 // PATCH /v4/sessions/{id} (resuming and its timeout), and the WebSocket ops
 // ready, playerUpdate, stats and event. A session with resuming on keeps its
 // players playing for the timeout after its WebSocket drops, queues their
@@ -61,6 +63,9 @@ type Server struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
+
+	cpuMu sync.Mutex
+	cpu   cpuSample
 }
 
 func New(cfg Config) *Server {
@@ -86,7 +91,7 @@ func New(cfg Config) *Server {
 		cfg.Logger = slog.Default()
 	}
 	s := &Server{cfg: cfg, log: cfg.Logger, mux: http.NewServeMux(), started: time.Now(), sessions: map[string]*session{},
-		pingPeriod: 15 * time.Second, pongWait: 45 * time.Second}
+		pingPeriod: 15 * time.Second, pongWait: 45 * time.Second, cpu: takeCPUSample()}
 
 	s.mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(Version)) })
 	s.mux.HandleFunc("GET /v4/info", s.handleInfo)
@@ -130,9 +135,10 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"git":            map[string]any{"branch": "", "commit": "", "commitTime": 0},
 		"jvm":            runtime.Version(),
 		"lavaplayer":     "none (ffmpeg)",
-		"sourceManagers": []string{"http", "youtube", "local"},
-		"filters":        []string{},
-		"plugins":        []any{},
+		"sourceManagers": []string{"http", "youtube", "soundcloud", "yt-dlp", "local"},
+		"filters": []string{"volume", "equalizer", "karaoke", "timescale", "tremolo", "vibrato", "distortion",
+			"rotation", "channelMix", "lowPass"},
+		"plugins": []any{},
 	})
 }
 
@@ -159,6 +165,7 @@ func (s *Server) stats() Stats {
 	st.Memory.Free = m.Sys - m.HeapAlloc
 	st.Memory.Reservable = m.Sys
 	st.CPU.Cores = runtime.NumCPU()
+	st.CPU.SystemLoad, st.CPU.LavalinkLoad = s.cpuLoad()
 	return st
 }
 
@@ -354,6 +361,10 @@ func (s *Server) handleUpdatePlayer(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.Position != nil && *u.Position < 0 {
 		writeError(w, r, http.StatusBadRequest, "position must not be negative")
+		return
+	}
+	if u.EndTime.Value != nil && *u.EndTime.Value <= 0 {
+		writeError(w, r, http.StatusBadRequest, "end time must be greater than 0")
 		return
 	}
 	if u.Voice != nil && (u.Voice.Token == "" || u.Voice.Endpoint == "" || u.Voice.SessionID == "" || u.Voice.ChannelID == "") {

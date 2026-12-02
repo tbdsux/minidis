@@ -2,6 +2,7 @@ package lavalink
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -57,13 +58,13 @@ type PlayerState struct {
 }
 
 type PlayerInfo struct {
-	GuildID string          `json:"guildId"`
-	Track   *Track          `json:"track"`
-	Volume  int             `json:"volume"`
-	Paused  bool            `json:"paused"`
-	State   PlayerState     `json:"state"`
-	Voice   VoiceState      `json:"voice"`
-	Filters json.RawMessage `json:"filters"`
+	GuildID string      `json:"guildId"`
+	Track   *Track      `json:"track"`
+	Volume  int         `json:"volume"`
+	Paused  bool        `json:"paused"`
+	State   PlayerState `json:"state"`
+	Voice   VoiceState  `json:"voice"`
+	Filters Filters     `json:"filters"`
 }
 
 // UpdatePlayer is the body of Client.UpdatePlayer. Nil fields are left as
@@ -71,9 +72,14 @@ type PlayerInfo struct {
 type UpdatePlayer struct {
 	Track    *UpdateTrack `json:"track,omitempty"`
 	Position *int64       `json:"position,omitempty"` // ms
-	Volume   *int         `json:"volume,omitempty"`   // 0-1000, 100 is unchanged
-	Paused   *bool        `json:"paused,omitempty"`
-	Voice    *VoiceState  `json:"voice,omitempty"`
+	// EndTime finishes the track at this position in ms, with EndFinished.
+	// It applies to the new Track, or else to the playing one; a track
+	// played later has none.
+	EndTime *int64      `json:"endTime,omitempty"`
+	Volume  *int        `json:"volume,omitempty"` // 0-1000, 100 is unchanged
+	Paused  *bool       `json:"paused,omitempty"`
+	Voice   *VoiceState `json:"voice,omitempty"`
+	Filters *Filters    `json:"filters,omitempty"` // replaces all the filters
 }
 
 // UpdateTrack sets the track by Encoded, or by an Identifier the node loads.
@@ -81,6 +87,124 @@ type UpdateTrack struct {
 	Encoded    string          `json:"encoded,omitempty"`
 	Identifier string          `json:"identifier,omitempty"`
 	UserData   json.RawMessage `json:"userData,omitempty"`
+}
+
+// Filters are a player's audio filters. Nil fields are off, so Filters{}
+// turns them all off.
+type Filters struct {
+	Volume        *float64                   `json:"volume,omitempty"` // 0 to 5, 1 is unchanged
+	Equalizer     []Band                     `json:"equalizer,omitempty"`
+	Karaoke       *Karaoke                   `json:"karaoke,omitempty"`
+	Timescale     *Timescale                 `json:"timescale,omitempty"`
+	Tremolo       *Tremolo                   `json:"tremolo,omitempty"`
+	Vibrato       *Vibrato                   `json:"vibrato,omitempty"`
+	Distortion    *Distortion                `json:"distortion,omitempty"`
+	Rotation      *Rotation                  `json:"rotation,omitempty"`
+	ChannelMix    *ChannelMix                `json:"channelMix,omitempty"`
+	LowPass       *LowPass                   `json:"lowPass,omitempty"`
+	PluginFilters map[string]json.RawMessage `json:"pluginFilters,omitempty"` // by plugin, for Lavalink's plugins
+}
+
+// Band is one of the equalizer's 15 bands, from 0 (25 Hz) to 14 (16 kHz).
+// Gain is from -0.25, which mutes the band, to 1; 0 leaves it and 0.25
+// doubles it.
+type Band struct {
+	Band int     `json:"band"`
+	Gain float64 `json:"gain"`
+}
+
+// Karaoke cuts the sound in the center, usually the vocals, but keeps
+// MonoLevel of the band FilterWidth Hz wide around FilterBand Hz.
+type Karaoke struct {
+	Level       float64 `json:"level"`     // 0 to 1
+	MonoLevel   float64 `json:"monoLevel"` // 0 to 1
+	FilterBand  float64 `json:"filterBand"`
+	FilterWidth float64 `json:"filterWidth"`
+}
+
+// Timescale changes the speed, the pitch, or the rate (both). Zero fields
+// are left out, so the node takes them as 1.
+type Timescale struct {
+	Speed float64 `json:"speed,omitempty"`
+	Pitch float64 `json:"pitch,omitempty"`
+	Rate  float64 `json:"rate,omitempty"`
+}
+
+// Tremolo makes the volume oscillate. A zero Frequency is left out, so the
+// node takes it as 2 Hz.
+type Tremolo struct {
+	Frequency float64 `json:"frequency,omitempty"`
+	Depth     float64 `json:"depth"` // above 0, up to 1
+}
+
+// Vibrato makes the pitch oscillate. A zero Frequency is left out, so the
+// node takes it as 2 Hz.
+type Vibrato struct {
+	Frequency float64 `json:"frequency,omitempty"` // up to 14
+	Depth     float64 `json:"depth"`               // above 0, up to 1
+}
+
+// Distortion sets each sample s to Offset + Scale ×
+// (SinOffset + sin(s×SinScale)) × (CosOffset + cos(s×CosScale)) ×
+// (TanOffset + tan(s×TanScale)).
+type Distortion struct {
+	SinOffset float64 `json:"sinOffset"`
+	SinScale  float64 `json:"sinScale"`
+	CosOffset float64 `json:"cosOffset"`
+	CosScale  float64 `json:"cosScale"`
+	TanOffset float64 `json:"tanOffset"`
+	TanScale  float64 `json:"tanScale"`
+	Offset    float64 `json:"offset"`
+	Scale     float64 `json:"scale"`
+}
+
+// Rotation pans the sound around the listener, RotationHz times a second.
+type Rotation struct {
+	RotationHz float64 `json:"rotationHz"`
+}
+
+// ChannelMix mixes the channels: each factor, 0 to 1, is how much of one
+// goes into the other. All 0.5 makes both channels the same.
+type ChannelMix struct {
+	LeftToLeft   float64 `json:"leftToLeft"`
+	LeftToRight  float64 `json:"leftToRight"`
+	RightToLeft  float64 `json:"rightToLeft"`
+	RightToRight float64 `json:"rightToRight"`
+}
+
+// LowPass suppresses high frequencies. Smoothing above 1 turns it on; the
+// higher, the lower the frequencies cut.
+type LowPass struct {
+	Smoothing float64 `json:"smoothing"`
+}
+
+// UnmarshalJSON gives the fields a filter leaves out Lavalink's defaults.
+func (f *Filters) UnmarshalJSON(b []byte) error {
+	type plain Filters
+	*f = Filters{}
+	if err := json.Unmarshal(b, (*plain)(f)); err != nil {
+		return err
+	}
+	var raw map[string]json.RawMessage
+	json.Unmarshal(b, &raw)
+	return errors.Join(
+		withDefaults(raw["karaoke"], &f.Karaoke, Karaoke{Level: 1, MonoLevel: 1, FilterBand: 220, FilterWidth: 100}),
+		withDefaults(raw["timescale"], &f.Timescale, Timescale{Speed: 1, Pitch: 1, Rate: 1}),
+		withDefaults(raw["tremolo"], &f.Tremolo, Tremolo{Frequency: 2, Depth: 0.5}),
+		withDefaults(raw["vibrato"], &f.Vibrato, Vibrato{Frequency: 2, Depth: 0.5}),
+		withDefaults(raw["distortion"], &f.Distortion, Distortion{SinScale: 1, CosScale: 1, TanScale: 1, Scale: 1}),
+		withDefaults(raw["channelMix"], &f.ChannelMix, ChannelMix{LeftToLeft: 1, RightToRight: 1}),
+		withDefaults(raw["lowPass"], &f.LowPass, LowPass{Smoothing: 20}),
+	)
+}
+
+// withDefaults decodes b over def into *dst, if *dst was set from b.
+func withDefaults[T any](b json.RawMessage, dst **T, def T) error {
+	if *dst == nil {
+		return nil
+	}
+	*dst = &def
+	return json.Unmarshal(b, *dst)
 }
 
 type Stats struct {

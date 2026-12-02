@@ -35,7 +35,9 @@ type player struct {
 
 	mu        sync.Mutex
 	track     *Track
+	endTime   time.Duration // where the track finishes; 0 for its end
 	volume    int
+	filters   Filters
 	paused    bool
 	voice     VoiceState
 	conn      VoiceConn
@@ -44,16 +46,17 @@ type player struct {
 }
 
 // stream is one ffmpeg run of the current track from start. Seeking or
-// changing volume replaces it without track events.
+// changing volume or filters replaces it without track events.
 type stream struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	start  time.Duration
+	tempo  float64      // track time per frame's 20ms, from the timescale filter
 	sent   atomic.Int64 // frames written
 }
 
 func (st *stream) position() time.Duration {
-	return st.start + time.Duration(st.sent.Load())*frameDuration
+	return st.start + time.Duration(float64(st.sent.Load())*st.tempo*float64(frameDuration))
 }
 
 func newPlayer(s *session, guildID string) *player {
@@ -64,7 +67,7 @@ func (p *player) info() PlayerInfo {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return PlayerInfo{GuildID: p.guildID, Track: p.trackWithPositionLocked(), Volume: p.volume,
-		Paused: p.paused, State: p.stateLocked(), Voice: p.voice, Filters: emptyObject}
+		Paused: p.paused, State: p.stateLocked(), Voice: p.voice, Filters: p.filters}
 }
 
 func (p *player) trackWithPositionLocked() *Track {
@@ -107,21 +110,35 @@ func (p *player) update(u *UpdatePlayer, track *Track, stop, noReplace bool) {
 		v := min(max(*u.Volume, 0), 1000)
 		volumeChanged, p.volume = v != p.volume, v
 	}
+	var end time.Duration
+	if u.EndTime.Value != nil {
+		end = time.Duration(*u.EndTime.Value) * time.Millisecond
+	}
+	filtersChanged := false
+	if u.Filters != nil {
+		f := *u.Filters
+		f.PluginFilters = nil // none are installed
+		// The same ffmpeg graph needs no restart, as for "equalizer":[] after none.
+		filtersChanged, p.filters = audioFilters(f, 100) != audioFilters(p.filters, 100), f
+	}
+	if u.EndTime.Set && track == nil && !stop {
+		p.endTime = end // for the playing track; a new one gets its own
+	}
 	playing := p.track != nil
 	p.mu.Unlock()
 
 	switch {
 	case stop:
-		p.replace(nil, 0, "stopped")
+		p.replace(nil, 0, 0, "stopped")
 	case track != nil && !(noReplace && playing):
 		var pos time.Duration
 		if u.Position != nil {
 			pos = time.Duration(*u.Position) * time.Millisecond
 		}
-		p.replace(track, pos, "replaced")
+		p.replace(track, pos, end, "replaced")
 	case u.Position != nil:
 		p.restart(time.Duration(*u.Position) * time.Millisecond)
-	case volumeChanged:
+	case volumeChanged || filtersChanged:
 		p.restart(-1)
 	}
 }
@@ -139,15 +156,16 @@ func (p *player) detachStream() *stream {
 	return st
 }
 
-// replace ends the current track with reason and starts t (nil to stop).
-func (p *player) replace(t *Track, pos time.Duration, reason string) {
+// replace ends the current track with reason and starts t (nil to stop),
+// to finish at end unless that is 0.
+func (p *player) replace(t *Track, pos, end time.Duration, reason string) {
 	p.detachStream()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if old := p.track; old != nil {
 		p.s.send(event("TrackEndEvent", p.guildID, map[string]any{"track": old, "reason": reason}))
 	}
-	p.track = t
+	p.track, p.endTime = t, end
 	if t != nil && !p.destroyed {
 		p.startLocked(pos, true)
 	}
@@ -172,9 +190,10 @@ func (p *player) restart(pos time.Duration) {
 
 func (p *player) startLocked(pos time.Duration, announce bool) {
 	ctx, cancel := context.WithCancel(p.s.ctx)
-	st := &stream{cancel: cancel, done: make(chan struct{}), start: pos}
+	speed, _, rate := timescale(p.filters)
+	st := &stream{cancel: cancel, done: make(chan struct{}), start: pos, tempo: speed * rate}
 	p.stream = st
-	go p.run(ctx, st, p.track, p.volume, announce)
+	go p.run(ctx, st, p.track, p.volume, p.filters, announce)
 }
 
 // end finishes st's track if st is still current: err nil means finished.
@@ -197,9 +216,9 @@ func (p *player) end(st *stream, t *Track, err error) {
 
 // run streams frames to the voice connection every 20ms. It holds frames
 // while there's no connection, the player is paused, or DAVE isn't ready.
-func (p *player) run(ctx context.Context, st *stream, t *Track, volume int, announce bool) {
+func (p *player) run(ctx context.Context, st *stream, t *Track, volume int, filters Filters, announce bool) {
 	defer close(st.done)
-	fr, err := p.s.node.cfg.Source.Open(ctx, t.Info, st.start, volume)
+	fr, err := p.s.node.cfg.Source.Open(ctx, t.Info, st.start, volume, filters)
 	if err != nil {
 		if ctx.Err() == nil {
 			p.end(st, t, err)
@@ -207,6 +226,7 @@ func (p *player) run(ctx context.Context, st *stream, t *Track, volume int, anno
 		return
 	}
 	defer fr.Close()
+	defer st.cancel() // first, so the reader below stops waiting to hand over a frame
 
 	frames := make(chan []byte, 50)
 	var readErr error
@@ -264,8 +284,12 @@ func (p *player) run(ctx context.Context, st *stream, t *Track, volume int, anno
 		case <-tick.C:
 		}
 		p.mu.Lock()
-		c, paused := p.conn, p.paused
+		c, paused, end := p.conn, p.paused, p.endTime
 		p.mu.Unlock()
+		if end > 0 && st.position() >= end {
+			p.end(st, t, nil) // finished, as Lavalink reports an end time
+			return
+		}
 		if c != conn {
 			conn, speaking = c, false
 		}

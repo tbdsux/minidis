@@ -57,8 +57,13 @@ func (f *fakeSource) LoadPlaylist(ctx context.Context, id string) (string, []Tra
 	return q, infos, err
 }
 
-func (f *fakeSource) Open(ctx context.Context, info TrackInfo, pos time.Duration, volume int) (FrameReader, error) {
-	f.opens <- fmt.Sprintf("%s@%d v%d", info.Identifier, pos.Milliseconds(), volume)
+// Open records "id@position vVolume", and the filters as JSON when there are some.
+func (f *fakeSource) Open(ctx context.Context, info TrackInfo, pos time.Duration, volume int, filters Filters) (FrameReader, error) {
+	open := fmt.Sprintf("%s@%d v%d", info.Identifier, pos.Milliseconds(), volume)
+	if b, _ := json.Marshal(filters); string(b) != "{}" {
+		open += " " + string(b)
+	}
+	f.opens <- open
 	switch info.Identifier {
 	case "fail":
 		return nil, errors.New("cannot open")
@@ -274,6 +279,31 @@ func TestAuth(t *testing.T) {
 	}
 }
 
+func TestCPULoad(t *testing.T) {
+	busy, total := parseProcStat([]byte("cpu  100 20 30 800 50 0 0 0 7 0\ncpu0 1 2 3 4 5\n"))
+	if busy != 150 || total != 1000 {
+		t.Errorf("busy, total = %d, %d; want 150, 1000 without idle, iowait and guest", busy, total)
+	}
+	if busy, total := parseProcStat([]byte("intr 1 2 3 4 5")); busy != 0 || total != 0 {
+		t.Errorf("no cpu line = %d, %d", busy, total)
+	}
+
+	s := New(Config{})
+	s.cpu.at = s.cpu.at.Add(-time.Second)
+	for start := time.Now(); time.Since(start) < 50*time.Millisecond; {
+	}
+	st := s.stats()
+	if processCPU() > 0 && (st.CPU.LavalinkLoad <= 0 || st.CPU.LavalinkLoad > 1) {
+		t.Errorf("node load = %v, want some after busy work", st.CPU.LavalinkLoad)
+	}
+	if st.CPU.SystemLoad < 0 || st.CPU.SystemLoad > 1 {
+		t.Errorf("system load = %v", st.CPU.SystemLoad)
+	}
+	if again := s.stats(); again.CPU != st.CPU {
+		t.Errorf("stats a moment later = %+v, want the same loads as %+v", again.CPU, st.CPU)
+	}
+}
+
 func TestLoadAndDecode(t *testing.T) {
 	h := newHarness(t)
 	_, res := h.do("GET", "/v4/loadtracks?identifier=song", nil)
@@ -406,6 +436,88 @@ func TestSeekAndVolumeRestart(t *testing.T) {
 	}
 	h.patch(map[string]any{"track": map[string]any{"encoded": nil}})
 	h.next("TrackEndEvent") // and no TrackStart/End came from the restarts
+}
+
+func TestEndTime(t *testing.T) {
+	h := newHarness(t)
+	h.join()
+	h.patch(map[string]any{"track": map[string]any{"encoded": encoded("long")}, "endTime": 100})
+	h.wantOpen("long@0 v100")
+	h.next("TrackStartEvent")
+	if end := h.next("TrackEndEvent"); end["reason"] != "finished" {
+		t.Fatalf("end = %v, want finished at the end time", end)
+	}
+
+	// A new track drops the end time of the one it replaces, and null clears
+	// the playing track's.
+	h.patch(map[string]any{"track": map[string]any{"encoded": encoded("long")}, "endTime": 300})
+	h.wantOpen("long@0 v100")
+	h.next("TrackStartEvent")
+	h.patch(map[string]any{"track": map[string]any{"encoded": encoded("other")}})
+	if end := h.next("TrackEndEvent"); end["reason"] != "replaced" {
+		t.Fatalf("end = %v", end)
+	}
+	h.wantOpen("other@0 v100")
+	h.next("TrackStartEvent")
+	h.patch(map[string]any{"endTime": 300})
+	h.patch(map[string]any{"endTime": nil})
+	for h.next("playerUpdate")["state"].(map[string]any)["position"].(float64) < 400 { // fails on a TrackEndEvent
+	}
+	h.patch(map[string]any{"endTime": 1}) // already passed
+	if end := h.next("TrackEndEvent"); end["reason"] != "finished" {
+		t.Fatalf("end = %v, want finished at once", end)
+	}
+
+	for _, v := range []int{0, -1} {
+		if code, _ := h.do("PATCH", "/v4/sessions/"+h.sid+"/players/42", map[string]any{"endTime": v}); code != 400 {
+			t.Errorf("endTime %d = %d, want 400", v, code)
+		}
+	}
+}
+
+func TestFilters(t *testing.T) {
+	h := newHarness(t)
+	h.join()
+	h.patch(map[string]any{"track": map[string]any{"encoded": encoded("long")}})
+	h.wantOpen("long@0 v100")
+	h.next("TrackStartEvent")
+	time.Sleep(100 * time.Millisecond)
+
+	p := h.patch(map[string]any{"filters": map[string]any{"timescale": map[string]any{"speed": 2},
+		"pluginFilters": map[string]any{"echo": map[string]any{}}}})
+	if got, _ := json.Marshal(p["filters"]); string(got) != `{"timescale":{"pitch":1,"rate":1,"speed":2}}` {
+		t.Fatalf("filters = %s, want the timescale with its defaults and no plugin filters", got)
+	}
+	select {
+	case got := <-h.src.opens:
+		var pos int
+		if _, err := fmt.Sscanf(got, `long@%d v100 {"timescale":{"speed":2,"pitch":1,"rate":1}}`, &pos); err != nil || pos <= 0 {
+			t.Fatalf("filter restart = %q, want the timescale from the position reached", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("new filters did not restart the stream")
+	}
+	h.patch(map[string]any{"filters": map[string]any{"timescale": map[string]any{"speed": 2}, "equalizer": []any{}}})
+	if p := h.patch(map[string]any{"filters": map[string]any{}}); fmt.Sprint(p["filters"]) != "map[]" {
+		t.Fatalf("cleared filters = %v", p["filters"])
+	}
+	select {
+	case got := <-h.src.opens:
+		if strings.Contains(got, "{") {
+			t.Fatalf("restart = %q, want no filters", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("clearing the filters did not restart the stream")
+	}
+	if len(h.src.opens) != 0 {
+		t.Fatalf("unexpected open %q: the same filters again restarted the stream", <-h.src.opens)
+	}
+
+	st := &stream{start: time.Second, tempo: 2}
+	st.sent.Store(10)
+	if got := st.position(); got != 1400*time.Millisecond {
+		t.Errorf("position at speed 2 = %v, want 1.4s", got)
+	}
 }
 
 func TestLoadFailedAndStuck(t *testing.T) {

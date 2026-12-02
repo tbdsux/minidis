@@ -14,7 +14,7 @@ The node and voice modules are separate so that the core module keeps its one de
 
 ## Running the node
 
-The node needs `ffmpeg` and `ffprobe` on its `PATH`, built with libopus. Most builds have it. For YouTube links it also needs [`yt-dlp`](https://github.com/yt-dlp/yt-dlp). Keep yt-dlp up to date (`yt-dlp -U`, or your package manager), because YouTube changes often and old versions stop working.
+The node needs `ffmpeg` and `ffprobe` on its `PATH`, built with libopus. Most builds have it. For searches and for YouTube, SoundCloud and other sites it also needs [`yt-dlp`](https://github.com/yt-dlp/yt-dlp). Keep yt-dlp up to date (`yt-dlp -U`, or your package manager), because YouTube changes often and old versions stop working.
 
 Install it with Go and run it:
 
@@ -26,7 +26,9 @@ MINIDIS_NODE_PASSWORD=secret minidis-node -addr :2333 -local-dir ~/Music
 In a checkout of the repository, `cd node && go run ./cmd/minidis-node` runs it from source instead. The repository's `go.work` builds it against the `voice` module and the core module in the checkout.
 
 - Every request must send the password as its `Authorization` header.
-- The node plays `http(s)` URLs, YouTube links, YouTube playlist links (`youtube.com/playlist?list=`; a video link with `&list=` plays its video), YouTube searches such as `ytsearch:never gonna give you up`, and files inside `-local-dir`. Without `-local-dir`, local files are disabled. Paths that lead outside the directory are refused, including through symlinks.
+- The node plays `http(s)` audio URLs, YouTube links, YouTube playlist links (`youtube.com/playlist?list=`; a video link with `&list=` plays its video), links to the other [sites yt-dlp supports](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), such as SoundCloud, and files inside `-local-dir`. A URL that ffprobe can't read as audio goes to yt-dlp. Without `-local-dir`, local files are disabled. Paths that lead outside the directory are refused, including through symlinks.
+- Searches return the first 10 results: `ytsearch:` searches YouTube, `ytmsearch:` YouTube Music and `scsearch:` SoundCloud, such as `ytsearch:never gonna give you up`. yt-dlp lists YouTube Music results with only their title, so their artist, length and artwork are unknown.
+- The node has all of Lavalink's audio filters: volume, equalizer, karaoke, timescale, tremolo, vibrato, distortion, rotation, channelMix and lowPass. It turns them into ffmpeg filters, so the equalizer and karaoke sound close to Lavalink's but not the same, and values ffmpeg doesn't take are clamped, such as timescale fields to 0.1 to 10. Changing the filters restarts ffmpeg at the track's position. For a link played through yt-dlp, that downloads the track again up to the position.
 - The node fetches any URL a bot gives it, so anyone with the password can make it request addresses on its network. Keep the port and the password private.
 
 ## Using it from a bot
@@ -73,13 +75,14 @@ The player methods all take the guild ID:
 
 | Method | Does |
 | --- | --- |
-| `LoadTrack(ctx, identifier)` | Resolves a URL, YouTube link, `ytsearch:` search (to its first result) or file name to a `*Track`. Returns `ErrNoMatches` when nothing is found, and an `*Exception` when loading fails. |
+| `LoadTrack(ctx, identifier)` | Resolves a URL, a link to a site yt-dlp supports, a search such as `ytsearch:` (to its first result) or a file name to a `*Track`. Returns `ErrNoMatches` when nothing is found, and an `*Exception` when loading fails. |
 | `LoadTracks(ctx, identifier)` | Like `LoadTrack`, but returns every track: all the results of a search, such as to let someone pick one, or all the tracks of a playlist on nodes that have them. |
 | `Play(ctx, guild, track)` | Plays the track, replacing the current one. |
 | `Stop`, `Pause(…, bool)`, `Seek(…, time.Duration)`, `SetVolume(…, percent)` | Control the player. |
+| `SetFilters(ctx, guild, Filters)` | Replaces the player's audio filters, such as `Filters{Timescale: &lavalink.Timescale{Speed: 1.25}}`. `Filters{}` turns them off. |
 | `Player(ctx, guild)` | Returns the player's track, position, volume and connection state. |
 | `Leave(ctx, guild)` | Leaves the voice channel and destroys the player. |
-| `UpdatePlayer(ctx, guild, *UpdatePlayer, noReplace)` | Changes several things in one request. |
+| `UpdatePlayer(ctx, guild, *UpdatePlayer, noReplace)` | Changes several things in one request, such as a track and its `EndTime`, the position where it finishes. |
 
 ## Events and queues
 
@@ -145,7 +148,7 @@ Discord has required DAVE, its end-to-end encryption for voice, since March 2026
 
 ## Not supported yet
 
-- **Sources and filters:** searches other than `ytsearch:` (such as `ytmsearch:` and `scsearch:`), other sites yt-dlp supports, audio filters, and `endTime`.
+- **Sources and filters:** playlists from sites other than YouTube, such as SoundCloud sets, and plugin filters (`pluginFilters`), which the node ignores.
 - **Receiving audio** from Discord.
 - **Track decoding.** Encoded tracks from the minidis node are base64 JSON rather than Lavalink's binary format. Lavalink clients that decode tracks themselves can't read them; clients that treat them as opaque strings work.
-- **CPU load** in the node's stats is always 0.
+- **CPU load:** the node's stats leave out the CPU that ffmpeg and yt-dlp use, and have the system's load only on Linux.
