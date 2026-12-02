@@ -50,8 +50,8 @@ func TestAudioFilters(t *testing.T) {
 		",asetrate=48000,aresample=48000,atempo=0.5,atempo=0.5,atempo=0.8") {
 		t.Errorf("slow timescale = %q, want atempo chained down to 0.2", got)
 	}
-	off := Filters{Volume: ptr(1.0), Equalizer: []lavalink.Band{{Band: 3}}, Karaoke: &lavalink.Karaoke{}, Timescale: &lavalink.Timescale{Speed: 1, Pitch: 1, Rate: 1},
-		Tremolo: &lavalink.Tremolo{Frequency: 2}, Vibrato: &lavalink.Vibrato{Frequency: 2}, Rotation: &lavalink.Rotation{}, LowPass: &lavalink.LowPass{Smoothing: 1},
+	off := Filters{Volume: ptr(1.0), Equalizer: []lavalink.Band{{Band: 3}}, Karaoke: &lavalink.Karaoke{Level: -1}, Timescale: &lavalink.Timescale{Speed: 1, Pitch: 1, Rate: 1},
+		Tremolo: &lavalink.Tremolo{Frequency: 2, Depth: -1}, Vibrato: &lavalink.Vibrato{Frequency: 2, Depth: -1}, Rotation: &lavalink.Rotation{}, LowPass: &lavalink.LowPass{Smoothing: 1},
 		Distortion: &lavalink.Distortion{SinScale: 1, CosScale: 1, TanScale: 1, Scale: 1}, ChannelMix: &lavalink.ChannelMix{LeftToLeft: 1, RightToRight: 1}}
 	if got := audioFilters(off, 100); got != "" {
 		t.Errorf("filters that change nothing = %q, want none", got)

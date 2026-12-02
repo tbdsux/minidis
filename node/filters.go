@@ -35,7 +35,7 @@ func audioFilters(f Filters, volume int) string {
 		}
 		add("firequalizer=gain_entry='%s'", strings.Join(entries, ";"))
 	}
-	if k := f.Karaoke; k != nil && k.Level != 0 {
+	if k := f.Karaoke; k != nil && k.Level > 0 {
 		// Each channel loses Level of the other, and gets back the middle's band around FilterBand.
 		l := num(clamp(k.Level, 0, 1))
 		add("asplit[ka][kb];[kb]pan=mono|c0=0.5*c0+0.5*c1,bandpass=f=%s:width_type=h:w=%s,volume=%s,pan=stereo|c0=c0|c1=c0[kc];"+
@@ -53,10 +53,10 @@ func audioFilters(f Filters, volume int) string {
 			add("atempo=%s", num(t))
 		}
 	}
-	if t := f.Tremolo; t != nil && t.Depth != 0 {
+	if t := f.Tremolo; t != nil && t.Depth > 0 {
 		add("tremolo=f=%s:d=%s", num(clamp(t.Frequency, 0.1, 20000)), num(clamp(t.Depth, 0, 1)))
 	}
-	if v := f.Vibrato; v != nil && v.Depth != 0 {
+	if v := f.Vibrato; v != nil && v.Depth > 0 {
 		add("vibrato=f=%s:d=%s", num(clamp(v.Frequency, 0.1, 14)), num(clamp(v.Depth, 0, 1)))
 	}
 	if d := f.Distortion; d != nil && *d != (lavalink.Distortion{SinScale: 1, CosScale: 1, TanScale: 1, Scale: 1}) {
