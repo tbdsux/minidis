@@ -49,40 +49,42 @@ type FrameReader interface {
 // ErrUnsupported is returned by Load for identifiers no source handles.
 var ErrUnsupported = errors.New("unsupported identifier: want an http(s) URL or a file under the local directory")
 
-// FFmpeg plays http(s) URLs and local files through ffmpeg and ffprobe, and
-// YouTube links through yt-dlp piped into ffmpeg.
+// FFmpeg plays http(s) audio URLs and local files through ffmpeg and
+// ffprobe, and YouTube links, searches and links to other sites yt-dlp
+// supports, such as SoundCloud, through yt-dlp piped into ffmpeg.
 type FFmpeg struct {
 	// LocalDir is the only directory local files may be played from.
 	// Empty disables local files.
 	LocalDir string
 	// FFmpeg, FFprobe and YTDLP are the binaries; empty means "ffmpeg",
-	// "ffprobe" and "yt-dlp". yt-dlp is only needed for YouTube links.
+	// "ffprobe" and "yt-dlp". yt-dlp is only needed for searches and
+	// links that aren't audio files.
 	FFmpeg, FFprobe, YTDLP string
 }
 
-// youTubeHosts are the hosts whose links play through yt-dlp.
+// youTubeHosts are the hosts whose links always play through yt-dlp.
 var youTubeHosts = map[string]bool{"youtube.com": true, "www.youtube.com": true, "m.youtube.com": true,
 	"music.youtube.com": true, "youtu.be": true}
 
 // whitelist limits the protocols ffmpeg may open for each source, so an
 // HTTP playlist can't reach local files and a local file can't reach the network.
-func whitelist(sourceName string) string {
-	switch sourceName {
+func whitelist(kind string) string {
+	switch kind {
 	case "local":
 		return "file"
-	case "youtube":
+	case "ytdlp":
 		return "pipe" // yt-dlp does the network part
 	}
 	return "http,https,tcp,tls,crypto"
 }
 
-// input maps an identifier to an ffmpeg input, or rejects it. Local paths
-// are pinned with the "file:" protocol so ffmpeg never reads them as
-// another protocol or option.
-func (f *FFmpeg) input(id string) (in, sourceName string, err error) {
+// input maps an identifier to an ffmpeg input and its kind ("local", "http"
+// or "ytdlp" for YouTube links), or rejects it. Local paths are pinned with
+// the "file:" protocol so ffmpeg never reads them as another protocol or option.
+func (f *FFmpeg) input(id string) (in, kind string, err error) {
 	if u, err := url.Parse(id); err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") {
 		if youTubeHosts[strings.ToLower(u.Hostname())] {
-			return id, "youtube", nil
+			return id, "ytdlp", nil
 		}
 		return id, "http", nil
 	}
@@ -124,8 +126,8 @@ func (f *FFmpeg) Load(ctx context.Context, id string) (TrackInfo, error) {
 	if err != nil {
 		return TrackInfo{}, err
 	}
-	if sourceName == "youtube" {
-		return f.loadYouTube(ctx, id)
+	if sourceName == "ytdlp" {
+		return f.loadYTDLP(ctx, id)
 	}
 	out, err := exec.CommandContext(ctx, f.bin("ffprobe", f.FFprobe), "-v", "error",
 		"-protocol_whitelist", whitelist(sourceName),
@@ -133,7 +135,15 @@ func (f *FFmpeg) Load(ctx context.Context, id string) (TrackInfo, error) {
 		"-of", "json", in).Output()
 	if err != nil {
 		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
-			return TrackInfo{}, fmt.Errorf("ffprobe: %s", bytes.TrimSpace(ee.Stderr))
+			err = fmt.Errorf("ffprobe: %s", bytes.TrimSpace(ee.Stderr))
+		}
+		if sourceName == "http" {
+			// Not audio ffmpeg reads, so maybe a page yt-dlp knows, such as a SoundCloud track.
+			info, ytErr := f.loadYTDLP(ctx, id)
+			if ytErr == nil {
+				return info, nil
+			}
+			err = errors.Join(err, ytErr)
 		}
 		return TrackInfo{}, err
 	}
@@ -194,37 +204,41 @@ func (f *FFmpeg) ytdlpJSON(ctx context.Context, args []string, v any) error {
 	return nil
 }
 
-// ytVideo is a video as yt-dlp describes it, in full or as a flat search
-// result, which has url and thumbnails instead of webpage_url and thumbnail.
+// ytVideo is a video or track as yt-dlp describes it, in full or as a flat
+// search result, which has url and thumbnails instead of thumbnail, and
+// ie_key instead of extractor_key.
 type ytVideo struct {
-	Type       string  `json:"_type"`
-	IEKey      string  `json:"ie_key"` // "Youtube" for a video in search results
-	Title      string  `json:"title"`
-	Uploader   string  `json:"uploader"`
-	Channel    string  `json:"channel"`
-	Duration   float64 `json:"duration"`
-	IsLive     bool    `json:"is_live"`
-	LiveStatus string  `json:"live_status"`
-	URL        string  `json:"url"`
-	WebpageURL string  `json:"webpage_url"`
-	Thumbnail  string  `json:"thumbnail"`
-	Thumbnails []struct {
+	Type         string  `json:"_type"`
+	IEKey        string  `json:"ie_key"` // "Youtube" for a video in search results
+	ExtractorKey string  `json:"extractor_key"`
+	Title        string  `json:"title"`
+	Uploader     string  `json:"uploader"`
+	Channel      string  `json:"channel"`
+	Duration     float64 `json:"duration"`
+	IsLive       bool    `json:"is_live"`
+	LiveStatus   string  `json:"live_status"`
+	URL          string  `json:"url"`
+	WebpageURL   string  `json:"webpage_url"`
+	Thumbnail    string  `json:"thumbnail"`
+	Thumbnails   []struct {
 		URL string `json:"url"`
 	} `json:"thumbnails"`
 }
 
-// info is the video as a track played from id.
+// info is the video as a track played from id. Its source is the yt-dlp
+// extractor, such as "youtube" or "soundcloud".
 func (v *ytVideo) info(id string) TrackInfo {
 	uri := cmp.Or(v.WebpageURL, id)
 	info := TrackInfo{Identifier: id, Title: v.Title, Author: cmp.Or(v.Channel, v.Uploader, "Unknown artist"),
-		URI: &uri, SourceName: "youtube"}
+		URI: &uri, SourceName: strings.ToLower(cmp.Or(v.ExtractorKey, v.IEKey))}
 	if n := len(v.Thumbnails); v.Thumbnail == "" && n > 0 {
 		v.Thumbnail = v.Thumbnails[n-1].URL // yt-dlp lists them smallest first
 	}
 	if v.Thumbnail != "" {
 		info.ArtworkURL = &v.Thumbnail
 	}
-	if v.IsLive || v.LiveStatus == "is_live" || v.Duration <= 0 {
+	// Flat YouTube Music results carry no duration: they are songs of unknown length, not streams.
+	if v.IsLive || v.LiveStatus == "is_live" || v.Duration <= 0 && v.Type != "url" {
 		info.IsStream = true
 	} else {
 		info.Length = int64(v.Duration * 1000)
@@ -233,7 +247,7 @@ func (v *ytVideo) info(id string) TrackInfo {
 	return info
 }
 
-func (f *FFmpeg) loadYouTube(ctx context.Context, id string) (TrackInfo, error) {
+func (f *FFmpeg) loadYTDLP(ctx context.Context, id string) (TrackInfo, error) {
 	var v ytVideo
 	if err := f.ytdlpJSON(ctx, ytdlpArgs(id, "--dump-single-json"), &v); err != nil {
 		return TrackInfo{}, err
@@ -244,25 +258,36 @@ func (f *FFmpeg) loadYouTube(ctx context.Context, id string) (TrackInfo, error) 
 	return v.info(id), nil
 }
 
-// searchResults is how many tracks a YouTube search returns.
+// searchResults is how many tracks a search returns.
 const searchResults = 10
 
-// Search answers "ytsearch:query" with the first YouTube results, through
-// yt-dlp. Other identifiers get ErrUnsupported.
+// Search answers Lavalink's searches with their first results, through
+// yt-dlp: "ytsearch:" (YouTube), "ytmsearch:" (YouTube Music) and
+// "scsearch:" (SoundCloud). Other identifiers get ErrUnsupported.
 func (f *FFmpeg) Search(ctx context.Context, id string) ([]TrackInfo, error) {
-	q, ok := strings.CutPrefix(id, "ytsearch:")
-	if !ok {
+	prefix, q, ok := strings.Cut(id, ":")
+	q = strings.TrimSpace(q)
+	var target, ieKey string
+	switch {
+	case ok && prefix == "ytsearch":
+		target, ieKey = fmt.Sprintf("ytsearch%d:%s", searchResults, q), "Youtube"
+	case ok && prefix == "scsearch":
+		target, ieKey = fmt.Sprintf("scsearch%d:%s", searchResults, q), "Soundcloud"
+	case ok && prefix == "ytmsearch":
+		// yt-dlp has no YouTube Music search prefix, only its search pages.
+		target, ieKey = "https://music.youtube.com/search?q="+url.QueryEscape(q)+"#songs", "Youtube"
+	default:
 		return nil, ErrUnsupported
 	}
-	if q = strings.TrimSpace(q); q == "" {
+	if q == "" {
 		return nil, nil
 	}
 	var res ytList
-	args := ytdlpArgs(fmt.Sprintf("ytsearch%d:%s", searchResults, q), "--flat-playlist", "--dump-single-json")
+	args := ytdlpArgs(target, "--flat-playlist", "--playlist-end", strconv.Itoa(searchResults), "--dump-single-json")
 	if err := f.ytdlpJSON(ctx, args, &res); err != nil {
 		return nil, err
 	}
-	return f.videos(res.Entries), nil
+	return f.tracks(res.Entries, ieKey), nil
 }
 
 // LoadPlaylist answers a YouTube playlist link, youtube.com/playlist?list=...,
@@ -270,14 +295,14 @@ func (f *FFmpeg) Search(ctx context.Context, id string) ([]TrackInfo, error) {
 // video link with &list= plays its one video.
 func (f *FFmpeg) LoadPlaylist(ctx context.Context, id string) (string, []TrackInfo, error) {
 	u, err := url.Parse(id)
-	if _, src, _ := f.input(id); err != nil || src != "youtube" || u.Path != "/playlist" || u.Query().Get("list") == "" {
+	if _, kind, _ := f.input(id); err != nil || kind != "ytdlp" || u.Path != "/playlist" || u.Query().Get("list") == "" {
 		return "", nil, ErrUnsupported
 	}
 	var res ytList
 	if err := f.ytdlpJSON(ctx, ytdlpArgs(id, "--flat-playlist", "--dump-single-json"), &res); err != nil {
 		return "", nil, err
 	}
-	return res.Title, f.videos(res.Entries), nil
+	return res.Title, f.tracks(res.Entries, "Youtube"), nil
 }
 
 // ytList is a search or a playlist as yt-dlp lists it with --flat-playlist.
@@ -286,13 +311,14 @@ type ytList struct {
 	Entries []ytVideo `json:"entries"`
 }
 
-// videos are the entries Open plays as YouTube: searches list channels and
-// playlists too.
-func (f *FFmpeg) videos(entries []ytVideo) []TrackInfo {
+// tracks are the entries from extractor ieKey with an http(s) link Open
+// plays: searches list channels and playlists too.
+func (f *FFmpeg) tracks(entries []ytVideo, ieKey string) []TrackInfo {
 	infos := make([]TrackInfo, 0, len(entries))
 	for _, v := range entries {
-		if _, src, err := f.input(v.URL); err == nil && src == "youtube" && v.IEKey == "Youtube" {
-			infos = append(infos, v.info(v.URL))
+		id := cmp.Or(v.WebpageURL, v.URL) // SoundCloud's url is an API link
+		if _, kind, err := f.input(id); err == nil && kind != "local" && v.IEKey == ieKey {
+			infos = append(infos, v.info(id))
 		}
 	}
 	return infos
@@ -317,7 +343,10 @@ func (f *FFmpeg) Open(ctx context.Context, info TrackInfo, position time.Duratio
 	if err != nil {
 		return nil, err
 	}
-	if sourceName == "youtube" {
+	if sourceName == "http" && info.SourceName != "http" {
+		sourceName = "ytdlp" // a page Load found through yt-dlp
+	}
+	if sourceName == "ytdlp" {
 		in = "pipe:0"
 	}
 	cmd := exec.CommandContext(ctx, f.bin("ffmpeg", f.FFmpeg), ffmpegArgs(in, sourceName, position, volume)...)
@@ -328,7 +357,7 @@ func (f *FFmpeg) Open(ctx context.Context, info TrackInfo, position time.Duratio
 		return nil, err
 	}
 
-	if sourceName == "youtube" {
+	if sourceName == "ytdlp" {
 		// shortcut: seeking decodes from the start of the piped audio; fine for songs, slow deep into long videos.
 		s.dl = exec.CommandContext(ctx, f.bin("yt-dlp", f.YTDLP),
 			ytdlpArgs(info.Identifier, "--quiet", "-f", "bestaudio/best", "-o", "-")...)
@@ -355,7 +384,7 @@ func (f *FFmpeg) Open(ctx context.Context, info TrackInfo, position time.Duratio
 	return s, nil
 }
 
-// ffStream is a running ffmpeg, fed by yt-dlp (dl) for YouTube.
+// ffStream is a running ffmpeg, fed by yt-dlp (dl) for its links.
 type ffStream struct {
 	cmd      *exec.Cmd
 	dl       *exec.Cmd
