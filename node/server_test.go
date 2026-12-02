@@ -497,7 +497,7 @@ func TestFilters(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("new filters did not restart the stream")
 	}
-	h.patch(map[string]any{"filters": map[string]any{"timescale": map[string]any{"speed": 2}}})
+	h.patch(map[string]any{"filters": map[string]any{"timescale": map[string]any{"speed": 2}, "equalizer": []any{}}})
 	if p := h.patch(map[string]any{"filters": map[string]any{}}); fmt.Sprint(p["filters"]) != "map[]" {
 		t.Fatalf("cleared filters = %v", p["filters"])
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -119,7 +118,8 @@ func (p *player) update(u *UpdatePlayer, track *Track, stop, noReplace bool) {
 	if u.Filters != nil {
 		f := *u.Filters
 		f.PluginFilters = nil // none are installed
-		filtersChanged, p.filters = !reflect.DeepEqual(f, p.filters), f
+		// The same ffmpeg graph needs no restart, as for "equalizer":[] after none.
+		filtersChanged, p.filters = audioFilters(f, 100) != audioFilters(p.filters, 100), f
 	}
 	if u.EndTime.Set && track == nil && !stop {
 		p.endTime = end // for the playing track; a new one gets its own
