@@ -93,7 +93,40 @@ The node keeps no queue. That is the bot's job, as with Lavalink. `OnEvent` rece
 | `TrackStuckEvent` | No audio for `ThresholdMs` (10 seconds). |
 | `WebSocketClosedEvent` | The node's Discord voice connection closed. `Code` is Discord's voice close code. |
 
-Play the next track when `e.MayStartNext()` is true: the track finished or failed to load, not stopped or replaced. [`example/music`](../example/music/main.go) is a bot with a queue and `/play`, `/pause`, `/resume`, `/skip` and `/leave`.
+Play the next track when `e.MayStartNext()` is true: the track finished or failed to load, not stopped or replaced. `lavalink.Queue` does that for you.
+
+## Queues
+
+`lavalink.Queue` keeps each guild's tracks. The first is the current track, the one playing. It is safe for concurrent use, and its zero value is ready to use:
+
+```go
+var q lavalink.Queue
+ll.OnEvent(func(e *lavalink.Event) {
+	if t := q.Next(e); t != nil {
+		ll.Play(ctx, e.GuildID, t)
+	}
+})
+
+// In /play:
+if q.Add(c.GuildID, track) { // the queue was empty
+	ll.Play(c, c.GuildID, track)
+}
+```
+
+`Next` moves to the next track when `MayStartNext` is true, and returns the current track again after an `EndCleanup`, so the bot plays it again on the node's new session. It ignores the end of a track that is no longer current, as when it finished while a `/skip` ran.
+
+| Method | Does |
+| --- | --- |
+| `Add(guild, tracks...)` | Queues tracks. Reports whether the first of them should start now. |
+| `Next(event)` | Returns the track to play after a `TrackEndEvent`, or nil. |
+| `Skip(guild)` | Moves past the current track and returns the new one, or nil. Play it, or `Stop` on nil. |
+| `Current(guild)`, `List(guild)` | Return the current track and all the tracks, the current one first. |
+| `Remove(guild, i)` | Removes the track at index `i` of `List`, but not the current one. |
+| `Shuffle(guild)` | Shuffles the tracks after the current one. |
+| `SetLoop(guild, loop)` | `LoopOff`, `LoopTrack` plays the track again, `LoopQueue` moves finished tracks to the end. `Skip` and tracks that fail to load move on either way. |
+| `Clear(guild)` | Forgets the tracks and the loop, as when the bot leaves. |
+
+[`example/music`](../example/music/main.go) is a bot with a queue and `/play`, `/pause`, `/resume`, `/skip`, `/shuffle`, `/loop` and `/leave`.
 
 ## Reconnecting
 
