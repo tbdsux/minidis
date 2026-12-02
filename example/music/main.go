@@ -112,7 +112,11 @@ func main() {
 		{"resume", "Resumes the music.", "Resumed.", func(ctx context.Context, g string) error { return ll.Pause(ctx, g, false) }},
 		{"skip", "Plays the next track in the queue.", "Skipped.", func(ctx context.Context, g string) error {
 			if t := q.Skip(g); t != nil {
-				return ll.Play(ctx, g, t)
+				if err := ll.Play(ctx, g, t); err != nil {
+					q.Clear(g) // as in /play: a current track that never played would block the queue
+					return err
+				}
+				return nil
 			}
 			return ll.Stop(ctx, g)
 		}},
@@ -127,7 +131,7 @@ func main() {
 			Description: cmd.description,
 			Execute: func(c *minidis.Context) error {
 				if err := cmd.run(c, c.GuildID); err != nil {
-					return c.ReplyWith(minidis.Message{Content: "Nothing is playing.", Ephemeral: true})
+					return c.ReplyWith(minidis.Message{Content: "Can't do that: " + err.Error(), Ephemeral: true})
 				}
 				return c.Reply(cmd.reply)
 			},
