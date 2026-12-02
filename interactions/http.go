@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	// maxInteractionBody bounds the request body HTTPHandler reads. Real
-	// interactions are far smaller.
+	// maxInteractionBody bounds the request bodies HTTPHandler and
+	// WebhookEventsHandler read. Real requests are far smaller.
 	maxInteractionBody = 1 << 20
 
 	// signatureMaxAge is how far the signed timestamp may be from now. A
@@ -45,9 +45,9 @@ const (
 // Close waits for running handlers, and requests that arrive afterwards get
 // 503.
 func (m *Minidis) HTTPHandler(ctx context.Context, publicKey string) (http.Handler, error) {
-	key, err := hex.DecodeString(publicKey)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return nil, errors.New("interactions: the public key must be 64 hex characters")
+	key, err := parsePublicKey(publicKey)
+	if err != nil {
+		return nil, err
 	}
 
 	if m.Session.User() == nil && m.httpBot.Load() == nil {
@@ -58,7 +58,7 @@ func (m *Minidis) HTTPHandler(ctx context.Context, publicKey string) (http.Handl
 		m.httpBot.Store(bot)
 	}
 
-	return &httpHandler{m: m, key: ed25519.PublicKey(key), seen: map[string]time.Time{}}, nil
+	return &httpHandler{m: m, key: key, seen: map[string]time.Time{}}, nil
 }
 
 type httpHandler struct {
@@ -71,24 +71,8 @@ type httpHandler struct {
 }
 
 func (h *httpHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInteractionBody))
-	if err != nil {
-		http.Error(w, "invalid body", http.StatusBadRequest)
-		return
-	}
-
-	// Discord signs the timestamp followed by the body, and sends invalid
-	// signatures on purpose to check that they are rejected.
-	timestamp := r.Header.Get("X-Signature-Timestamp")
-	signature, err := hex.DecodeString(r.Header.Get("X-Signature-Ed25519"))
-	if err != nil || timestamp == "" || !ed25519.Verify(h.key, append([]byte(timestamp), body...), signature) {
-		http.Error(w, "invalid request signature", http.StatusUnauthorized)
+	body, timestamp, ok := verifiedBody(w, r, h.key)
+	if !ok {
 		return
 	}
 
@@ -133,6 +117,42 @@ func (h *httpHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// parsePublicKey decodes the app's public key, in hex.
+func parsePublicKey(publicKey string) (ed25519.PublicKey, error) {
+	key, err := hex.DecodeString(publicKey)
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return nil, errors.New("interactions: the public key must be 64 hex characters")
+	}
+	return key, nil
+}
+
+// verifiedBody reads a POST request signed by Discord with key, and returns
+// its body and the signed timestamp. Otherwise it answers the request with an
+// error and reports false.
+func verifiedBody(w http.ResponseWriter, r *http.Request, key ed25519.PublicKey) (body []byte, timestamp string, ok bool) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return nil, "", false
+	}
+
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxInteractionBody))
+	if err != nil {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return nil, "", false
+	}
+
+	// Discord signs the timestamp followed by the body, and sends invalid
+	// signatures on purpose to check that they are rejected.
+	timestamp = r.Header.Get("X-Signature-Timestamp")
+	signature, err := hex.DecodeString(r.Header.Get("X-Signature-Ed25519"))
+	if err != nil || timestamp == "" || !ed25519.Verify(key, append([]byte(timestamp), body...), signature) {
+		http.Error(w, "invalid request signature", http.StatusUnauthorized)
+		return nil, "", false
+	}
+	return body, timestamp, true
 }
 
 // fresh reports whether the Unix timestamp is within signatureMaxAge of now.
