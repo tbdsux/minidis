@@ -57,6 +57,40 @@ The [http example](../example/http/main.go) is the complete program. `minidis.Bo
 
 `bot.Shutdown(ctx)` refuses new requests with 503 and waits for running handlers. After it, an HTTP-only bot cannot be started again, as `Open` would connect the gateway.
 
+## Webhook events
+
+Discord can also send some events that are not interactions to the app's **Webhook Events URL**: an app being added to or removed from a guild or account, entitlements, and Social SDK lobby and game direct messages. They come over HTTP even when the bot uses the gateway, and need no `Open` or `Run`.
+
+```go
+events, err := bot.WebhookEventsHandler(os.Getenv("PUBLIC_KEY"), func(ctx context.Context, e *discord.WebhookEvent) {
+	switch d := e.Data.(type) {
+	case *discord.ApplicationAuthorized:
+		log.Printf("%s added the app", d.User.Username)
+	case *discord.EntitlementCreate:
+		go grantPremium(context.WithoutCancel(ctx), d.Entitlement) // ctx ends after 3 seconds
+	}
+})
+if err != nil {
+	log.Fatal(err)
+}
+mux.Handle("POST /events", events)
+```
+
+To set it up, open the app's **Webhooks** page in the Developer Portal, set the **Endpoint URL** to the server's URL, turn on **Events**, choose the events, and save. Discord sends a PING when saving, so the server has to be running.
+
+The handler verifies requests like `HTTPHandler`, answers the PING, and calls the function with each event, answering 204 when it returns. `e.Data` is a pointer to the event's type in the `discord` package:
+
+| `e.Type` | `e.Data` |
+| --- | --- |
+| `APPLICATION_AUTHORIZED` | `*discord.ApplicationAuthorized` |
+| `APPLICATION_DEAUTHORIZED` | `*discord.ApplicationDeauthorized` |
+| `ENTITLEMENT_CREATE`, `_UPDATE`, `_DELETE` | `*discord.EntitlementCreate`, `...Update`, `...Delete` |
+| `LOBBY_MESSAGE_CREATE`, `_UPDATE`, `_DELETE` | `*discord.LobbyMessageCreate`, `...Update`, `...Delete` |
+| `GAME_DIRECT_MESSAGE_CREATE`, `_UPDATE`, `_DELETE` | `*discord.GameDirectMessageCreate`, `...Update`, `...Delete` |
+| any other | the undecoded `json.RawMessage` |
+
+Discord waits only 3 seconds for the answer, and `ctx` is canceled then, so start longer work in its own goroutine. Events that are not answered in time are retried, so the same event can arrive twice, and they may arrive out of order.
+
 ## Generating an HTTP project
 
 The [CLI](../cli/minidis/README.md) creates one with `minidis init -http mybot`, reading `TOKEN`, `PUBLIC_KEY`, `ADDR` and `GUILD`.
