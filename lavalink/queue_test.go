@@ -119,6 +119,10 @@ func TestQueueNextAfterSkip(t *testing.T) {
 	if got := names(&q, "g"); got != "b c" {
 		t.Errorf("queue = %q", got)
 	}
+	// Nor must the cleanup of a lost session's track restart the one after it.
+	if got := q.Next(ended(&Track{Encoded: "a"}, EndCleanup)); got != nil {
+		t.Errorf("Next of a stale cleanup = %s", encoded(got))
+	}
 }
 
 func TestQueueSkip(t *testing.T) {

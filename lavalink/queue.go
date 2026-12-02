@@ -142,10 +142,12 @@ func (q *Queue) Next(e *Event) *Track {
 		return nil
 	}
 	switch {
+	// shortcut: tracks have no ID, so two copies of a track in a row look the same here.
+	case e.Track != nil && e.Track.Encoded != g.tracks[0].Encoded:
+		return nil
 	case e.Reason == EndCleanup:
 		return g.tracks[0]
-	// shortcut: tracks have no ID, so two copies of a track in a row look the same here.
-	case !e.MayStartNext(), e.Track != nil && e.Track.Encoded != g.tracks[0].Encoded:
+	case !e.MayStartNext():
 		return nil
 	case e.Reason == EndLoadFailed:
 		g.tracks = slices.Delete(g.tracks, 0, 1)
