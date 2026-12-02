@@ -37,7 +37,8 @@ Every method takes a `context.Context` first. They cover:
 - webhooks and the messages they send;
 - emojis of guilds and of the app, stickers and soundboard sounds;
 - auto moderation rules, scheduled events and stage instances;
-- the bot's user and application, application commands, interaction responses, linked role metadata, SKUs, entitlements and subscriptions.
+- the bot's user and application, application commands, interaction responses, linked role metadata, SKUs, entitlements and subscriptions;
+- OAuth2 tokens, and the endpoints that act as a user who authorized the app (see [OAuth2](#oauth2)).
 
 The names start with what they act on, such as `ChannelMessageSend`, `GuildMemberRoleAdd` or `GuildBanCreate`; browse them on [pkg.go.dev](https://pkg.go.dev/github.com/tbdsux/minidis/discord/client#Session).
 
@@ -115,6 +116,47 @@ if errors.As(err, &re) && re.Code == 50013 { // Missing Permissions
 ```
 
 Discord's error codes are listed in its documentation, under Opcodes and Status Codes.
+
+## OAuth2
+
+Some endpoints act as a user rather than the bot, with the access token the user gave the app through OAuth2. `client.OAuth2Config` holds the app's client ID and secret, found in the Developer Portal, along with a redirect URI registered there and the scopes to ask for:
+
+```go
+oauth := &client.OAuth2Config{
+	ClientID:     os.Getenv("CLIENT_ID"),
+	ClientSecret: os.Getenv("CLIENT_SECRET"),
+	RedirectURI:  "https://example.com/callback",
+	Scopes:       []string{"identify", "role_connections.write"},
+}
+
+// Send the user to Discord, with a state tied to their browser session.
+http.Redirect(w, r, oauth.AuthorizeURL(state, nil), http.StatusFound)
+
+// Back at the redirect URI, check the state, then trade the code for a token.
+tok, err := s.OAuth2Exchange(ctx, oauth, r.URL.Query().Get("code"))
+```
+
+`AuthorizeURL` also makes bot invite links: leave `RedirectURI` empty, ask for the `bot` scope, and set `Permissions`, `GuildID` or `DisableGuildSelect` in `client.AuthorizeOptions`. `Prompt` asks again a user who already authorized the app (`consent`) or skips asking (`none`), and `IntegrationType` installs the app to a guild or the user with the `applications.commands` scope.
+
+The token methods go through any `Session`, the bot's included, and its rate limiting. They authenticate with the client ID and secret, not the session's token, and a failure is a `*client.RESTError` whose `Message` is the OAuth2 error, such as `invalid_grant`. `tok.Expiry` says when the access token runs out; `s.OAuth2Refresh(ctx, oauth, tok.RefreshToken)` gets a new one, along with a new refresh token to store in place of the old one. `s.OAuth2Revoke` ends the authorization, and `s.OAuth2ClientCredentials` gets a token for the app's owner, for testing.
+
+A `Session` made with the user's token calls the API as them, with rate limits of its own:
+
+```go
+user := client.New("Bearer " + tok.AccessToken)
+
+me, err := user.CurrentUser(ctx)                   // identify
+auth, err := user.CurrentAuthorization(ctx)        // the scopes granted and when they expire
+conns, err := user.CurrentUserConnections(ctx)     // connections
+_, err = user.CurrentUserRoleConnectionSet(ctx, appID, &discord.ApplicationRoleConnection{
+	PlatformName: "Example",
+	Metadata:     map[string]string{"level": "12"}, // keys of the app's RoleConnectionMetadata
+}) // role_connections.write
+```
+
+`ApplicationCommandPermissionsEdit` needs such a session too, with the `applications.commands.permissions.update` scope, for a user who can manage the guild and its roles. `GuildMemberAdd` is the other way around: the bot's session adds the user to a guild, with their token, granted the `guilds.join` scope, in `discord.GuildMemberAddParams`.
+
+Access and refresh tokens, like the client secret, let anyone act as the user or the app: keep them out of logs and source code. The client never logs them, and errors carry neither the request body nor the `Authorization` header.
 
 ## Gateway
 
