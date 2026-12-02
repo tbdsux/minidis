@@ -606,6 +606,12 @@ func (c *Client) SetVolume(ctx context.Context, guildID string, volume int) erro
 	return err
 }
 
+// SetFilters replaces the player's audio filters; Filters{} turns them off.
+func (c *Client) SetFilters(ctx context.Context, guildID string, filters Filters) error {
+	_, err := c.patch(ctx, guildID, &UpdatePlayer{Filters: &filters}, false)
+	return err
+}
+
 // Player returns the guild's player. It fails with a 404 *Error when there is none.
 func (c *Client) Player(ctx context.Context, guildID string) (*PlayerInfo, error) {
 	path, err := c.playerPath(guildID)

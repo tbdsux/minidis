@@ -46,14 +46,14 @@ func TestFFmpegInput(t *testing.T) {
 }
 
 func TestFFmpegArgs(t *testing.T) {
-	args := ffmpegArgs("file:/m/a.mp3", "local", 1500*time.Millisecond, 50)
+	args := ffmpegArgs("file:/m/a.mp3", "local", 1500*time.Millisecond, 50, Filters{})
 	joined := strings.Join(args, " ")
 	for _, want := range []string{"-protocol_whitelist file ", "-ss 1.500 -i file:/m/a.mp3", "-af volume=0.50", "-frame_duration 20", "-f ogg"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("args missing %q: %s", want, joined)
 		}
 	}
-	if got := ffmpegArgs("https://x/a", "http", 0, 100); slices.Contains(got, "-ss") || slices.Contains(got, "-af") ||
+	if got := ffmpegArgs("https://x/a", "http", 0, 100, Filters{}); slices.Contains(got, "-ss") || slices.Contains(got, "-af") ||
 		!slices.Contains(got, "http,https,tcp,tls,crypto") {
 		t.Errorf("http args = %v", got)
 	}
@@ -88,7 +88,7 @@ func TestFFmpegIntegration(t *testing.T) {
 				pos      time.Duration
 				min, max int
 			}{{0, 48, 52}, {500 * time.Millisecond, 23, 27}} {
-				fr, err := f.Open(ctx, info, tc.pos, 80)
+				fr, err := f.Open(ctx, info, tc.pos, 80, Filters{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -132,7 +132,7 @@ func TestYouTubeInput(t *testing.T) {
 			t.Errorf("input(%q) source = %q, %v; want %q", id, got, err, want)
 		}
 	}
-	args := strings.Join(ffmpegArgs("pipe:0", "ytdlp", 0, 100), " ")
+	args := strings.Join(ffmpegArgs("pipe:0", "ytdlp", 0, 100, Filters{}), " ")
 	if !strings.Contains(args, "-protocol_whitelist pipe -i pipe:0") {
 		t.Errorf("youtube ffmpeg args = %s", args)
 	}
@@ -261,7 +261,7 @@ esac
 	}
 	play := func(info TrackInfo) {
 		t.Helper()
-		fr, err := f.Open(ctx, info, 0, 100)
+		fr, err := f.Open(ctx, info, 0, 100, Filters{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -304,7 +304,7 @@ esac
 	if _, err := f.Load(ctx, "https://youtu.be/gone"); err == nil || !strings.Contains(err.Error(), "Video unavailable") {
 		t.Errorf("unavailable load = %v", err)
 	}
-	fr, err := f.Open(ctx, TrackInfo{Identifier: "https://youtu.be/gone"}, 0, 100)
+	fr, err := f.Open(ctx, TrackInfo{Identifier: "https://youtu.be/gone"}, 0, 100, Filters{})
 	if err != nil {
 		t.Fatal(err)
 	}

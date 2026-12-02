@@ -19,11 +19,12 @@ import (
 	"time"
 )
 
-// Source resolves identifiers into tracks and streams them as Opus frames.
-// Open must validate info.Identifier itself: encoded tracks come from clients.
+// Source resolves identifiers into tracks and streams them as Opus frames,
+// at volume percent through filters. Open must validate info.Identifier
+// itself: encoded tracks come from clients.
 type Source interface {
 	Load(ctx context.Context, identifier string) (TrackInfo, error)
-	Open(ctx context.Context, info TrackInfo, position time.Duration, volume int) (FrameReader, error)
+	Open(ctx context.Context, info TrackInfo, position time.Duration, volume int, filters Filters) (FrameReader, error)
 }
 
 // Searcher is a Source that also answers searches, such as "ytsearch:query".
@@ -325,20 +326,20 @@ func (f *FFmpeg) tracks(entries []ytVideo, ieKey string) []TrackInfo {
 }
 
 // ffmpegArgs builds the command line that turns in into 20ms Ogg/Opus pages.
-func ffmpegArgs(in, sourceName string, position time.Duration, volume int) []string {
+func ffmpegArgs(in, sourceName string, position time.Duration, volume int, filters Filters) []string {
 	args := []string{"-nostdin", "-v", "error", "-protocol_whitelist", whitelist(sourceName)}
 	if position > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(position.Seconds(), 'f', 3, 64))
 	}
 	args = append(args, "-i", in, "-vn", "-map", "0:a:0")
-	if volume != 100 {
-		args = append(args, "-af", "volume="+strconv.FormatFloat(float64(volume)/100, 'f', 2, 64))
+	if af := audioFilters(filters, volume); af != "" {
+		args = append(args, "-af", af)
 	}
 	return append(args, "-c:a", "libopus", "-b:a", "128k", "-ar", "48000", "-ac", "2",
 		"-frame_duration", "20", "-application", "audio", "-f", "ogg", "-page_duration", "20000", "pipe:1")
 }
 
-func (f *FFmpeg) Open(ctx context.Context, info TrackInfo, position time.Duration, volume int) (FrameReader, error) {
+func (f *FFmpeg) Open(ctx context.Context, info TrackInfo, position time.Duration, volume int, filters Filters) (FrameReader, error) {
 	in, sourceName, err := f.input(info.Identifier)
 	if err != nil {
 		return nil, err
@@ -349,7 +350,7 @@ func (f *FFmpeg) Open(ctx context.Context, info TrackInfo, position time.Duratio
 	if sourceName == "ytdlp" {
 		in = "pipe:0"
 	}
-	cmd := exec.CommandContext(ctx, f.bin("ffmpeg", f.FFmpeg), ffmpegArgs(in, sourceName, position, volume)...)
+	cmd := exec.CommandContext(ctx, f.bin("ffmpeg", f.FFmpeg), ffmpegArgs(in, sourceName, position, volume, filters)...)
 	s := &ffStream{cmd: cmd}
 	cmd.Stderr = &s.stderr
 	out, err := cmd.StdoutPipe()

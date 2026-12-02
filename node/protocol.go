@@ -17,6 +17,7 @@ type (
 	PlayerState = lavalink.PlayerState
 	PlayerInfo  = lavalink.PlayerInfo
 	Stats       = lavalink.Stats
+	Filters     = lavalink.Filters
 )
 
 var emptyObject = json.RawMessage("{}")
@@ -70,6 +71,7 @@ type UpdatePlayer struct {
 	Volume       *int             `json:"volume"`
 	Paused       *bool            `json:"paused"`
 	Voice        *VoiceState      `json:"voice"`
+	Filters      *Filters         `json:"filters"` // replaces all of them
 }
 
 // event builds a WebSocket "event" message.

@@ -57,8 +57,13 @@ func (f *fakeSource) LoadPlaylist(ctx context.Context, id string) (string, []Tra
 	return q, infos, err
 }
 
-func (f *fakeSource) Open(ctx context.Context, info TrackInfo, pos time.Duration, volume int) (FrameReader, error) {
-	f.opens <- fmt.Sprintf("%s@%d v%d", info.Identifier, pos.Milliseconds(), volume)
+// Open records "id@position vVolume", and the filters as JSON when there are some.
+func (f *fakeSource) Open(ctx context.Context, info TrackInfo, pos time.Duration, volume int, filters Filters) (FrameReader, error) {
+	open := fmt.Sprintf("%s@%d v%d", info.Identifier, pos.Milliseconds(), volume)
+	if b, _ := json.Marshal(filters); string(b) != "{}" {
+		open += " " + string(b)
+	}
+	f.opens <- open
 	switch info.Identifier {
 	case "fail":
 		return nil, errors.New("cannot open")
@@ -467,6 +472,51 @@ func TestEndTime(t *testing.T) {
 		if code, _ := h.do("PATCH", "/v4/sessions/"+h.sid+"/players/42", map[string]any{"endTime": v}); code != 400 {
 			t.Errorf("endTime %d = %d, want 400", v, code)
 		}
+	}
+}
+
+func TestFilters(t *testing.T) {
+	h := newHarness(t)
+	h.join()
+	h.patch(map[string]any{"track": map[string]any{"encoded": encoded("long")}})
+	h.wantOpen("long@0 v100")
+	h.next("TrackStartEvent")
+	time.Sleep(100 * time.Millisecond)
+
+	p := h.patch(map[string]any{"filters": map[string]any{"timescale": map[string]any{"speed": 2},
+		"pluginFilters": map[string]any{"echo": map[string]any{}}}})
+	if got, _ := json.Marshal(p["filters"]); string(got) != `{"timescale":{"pitch":1,"rate":1,"speed":2}}` {
+		t.Fatalf("filters = %s, want the timescale with its defaults and no plugin filters", got)
+	}
+	select {
+	case got := <-h.src.opens:
+		var pos int
+		if _, err := fmt.Sscanf(got, `long@%d v100 {"timescale":{"speed":2,"pitch":1,"rate":1}}`, &pos); err != nil || pos <= 0 {
+			t.Fatalf("filter restart = %q, want the timescale from the position reached", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("new filters did not restart the stream")
+	}
+	h.patch(map[string]any{"filters": map[string]any{"timescale": map[string]any{"speed": 2}}})
+	if p := h.patch(map[string]any{"filters": map[string]any{}}); fmt.Sprint(p["filters"]) != "map[]" {
+		t.Fatalf("cleared filters = %v", p["filters"])
+	}
+	select {
+	case got := <-h.src.opens:
+		if strings.Contains(got, "{") {
+			t.Fatalf("restart = %q, want no filters", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("clearing the filters did not restart the stream")
+	}
+	if len(h.src.opens) != 0 {
+		t.Fatalf("unexpected open %q: the same filters again restarted the stream", <-h.src.opens)
+	}
+
+	st := &stream{start: time.Second, tempo: 2}
+	st.sent.Store(10)
+	if got := st.position(); got != 1400*time.Millisecond {
+		t.Errorf("position at speed 2 = %v, want 1.4s", got)
 	}
 }
 

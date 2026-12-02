@@ -7,7 +7,8 @@
 // YouTube links, links to other sites yt-dlp supports, and "ytsearch:",
 // "ytmsearch:" and "scsearch:" searches through yt-dlp; and files under
 // Config.Source's local directory), /v4/decodetrack(s),
-// players (GET/PATCH/DELETE: track, position, endTime, volume, paused, voice),
+// players (GET/PATCH/DELETE: track, position, endTime, volume, paused,
+// filters, voice),
 // PATCH /v4/sessions/{id} (resuming and its timeout), and the WebSocket ops
 // ready, playerUpdate, stats and event. A session with resuming on keeps its
 // players playing for the timeout after its WebSocket drops, queues their
@@ -135,8 +136,9 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"jvm":            runtime.Version(),
 		"lavaplayer":     "none (ffmpeg)",
 		"sourceManagers": []string{"http", "youtube", "soundcloud", "yt-dlp", "local"},
-		"filters":        []string{},
-		"plugins":        []any{},
+		"filters": []string{"volume", "equalizer", "karaoke", "timescale", "tremolo", "vibrato", "distortion",
+			"rotation", "channelMix", "lowPass"},
+		"plugins": []any{},
 	})
 }
 
