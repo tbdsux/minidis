@@ -149,6 +149,7 @@ Discord has required DAVE, its end-to-end encryption for voice, since March 2026
 ## Not supported yet
 
 - **Sources and filters:** playlists from sites other than YouTube, SoundCloud and Bandcamp, and plugin filters (`pluginFilters`), which the node ignores.
+- **Spotify, Apple Music and Deezer** links. These services don't let bots stream their songs, so Lavalink plays them with the [LavaSrc](https://github.com/topi314/LavaSrc) plugin, which finds each song on YouTube. For them, run Lavalink with LavaSrc; `lavalink.Client` works with it unchanged.
 - **Receiving audio** from Discord.
 - **Track decoding.** Encoded tracks from the minidis node are base64 JSON rather than Lavalink's binary format. Lavalink clients that decode tracks themselves can't read them; clients that treat them as opaque strings work.
 - **CPU load:** the node's stats leave out the CPU that ffmpeg and yt-dlp use, and have the system's load only on Linux.
