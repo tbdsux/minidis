@@ -296,19 +296,43 @@ func (f *FFmpeg) Search(ctx context.Context, id string) ([]TrackInfo, error) {
 	return infos, nil
 }
 
-// LoadPlaylist answers a YouTube playlist link, youtube.com/playlist?list=...,
-// with its videos, through yt-dlp. Other identifiers get ErrUnsupported: a
+// LoadPlaylist answers a playlist link with its tracks, through yt-dlp: a
+// YouTube playlist (youtube.com/playlist?list=...), a SoundCloud set
+// (soundcloud.com/user/sets/name) or a Bandcamp album
+// (name.bandcamp.com/album/name). Other identifiers get ErrUnsupported: a
 // video link with &list= plays its one video.
 func (f *FFmpeg) LoadPlaylist(ctx context.Context, id string) (string, []TrackInfo, error) {
 	u, err := url.Parse(id)
-	if _, kind, _ := f.input(id); err != nil || kind != "ytdlp" || u.Path != "/playlist" || u.Query().Get("list") == "" {
+	if err != nil {
+		return "", nil, ErrUnsupported
+	}
+	_, kind, _ := f.input(id)
+	host, parts := strings.ToLower(u.Hostname()), strings.Split(strings.Trim(u.Path, "/"), "/")
+	args := []string{"--flat-playlist", "--dump-single-json"}
+	var ieKey string
+	switch {
+	case kind == "ytdlp" && u.Path == "/playlist" && u.Query().Get("list") != "":
+		ieKey = "Youtube"
+	case kind == "http" && strings.TrimPrefix(strings.TrimPrefix(host, "www."), "m.") == "soundcloud.com" &&
+		len(parts) >= 3 && parts[1] == "sets":
+		// Looked up track by track, about a second each: yt-dlp's flat list of a set has no titles.
+		ieKey, args = "Soundcloud", args[1:]
+	case kind == "http" && strings.HasSuffix(host, ".bandcamp.com") && len(parts) == 2 && parts[0] == "album":
+		ieKey = "Bandcamp"
+	default:
 		return "", nil, ErrUnsupported
 	}
 	var res ytList
-	if err := f.ytdlpJSON(ctx, ytdlpArgs(id, "--flat-playlist", "--dump-single-json"), &res); err != nil {
+	if err := f.ytdlpJSON(ctx, ytdlpArgs(id, args...), &res); err != nil {
 		return "", nil, err
 	}
-	return res.Title, f.tracks(res.Entries, "Youtube"), nil
+	infos := f.tracks(res.Entries, ieKey)
+	if ieKey != "Youtube" {
+		for i := range infos { // songs, though Bandcamp lists them without a length
+			infos[i].IsStream, infos[i].IsSeekable = false, true
+		}
+	}
+	return res.Title, infos, nil
 }
 
 // ytList is a search or a playlist as yt-dlp lists it with --flat-playlist.
@@ -318,12 +342,13 @@ type ytList struct {
 }
 
 // tracks are the entries from extractor ieKey with an http(s) link Open
-// plays: searches list channels and playlists too.
+// plays: searches list channels and playlists too. Entries yt-dlp listed in
+// full have extractor_key instead of ie_key.
 func (f *FFmpeg) tracks(entries []ytVideo, ieKey string) []TrackInfo {
 	infos := make([]TrackInfo, 0, len(entries))
 	for _, v := range entries {
 		id := cmp.Or(v.WebpageURL, v.URL) // SoundCloud's url is an API link
-		if _, kind, err := f.input(id); err == nil && kind != "local" && v.IEKey == ieKey {
+		if _, kind, err := f.input(id); err == nil && kind != "local" && cmp.Or(v.IEKey, v.ExtractorKey) == ieKey {
 			infos = append(infos, v.info(id))
 		}
 	}

@@ -227,6 +227,53 @@ echo '{"_type":"playlist","title":"Mix","entries":[
 	}
 }
 
+// TestOtherPlaylists loads a SoundCloud set, listed in full, and a Bandcamp
+// album, listed flat without lengths, from a fake yt-dlp.
+func TestOtherPlaylists(t *testing.T) {
+	dir := t.TempDir()
+	args := filepath.Join(dir, "args")
+	script := filepath.Join(dir, "yt-dlp")
+	os.WriteFile(script, []byte(`#!/bin/sh
+printf '%s\n' "$@" > "`+args+`"
+for a; do url=$a; done
+case "$url" in
+*soundcloud*) echo '{"_type":"playlist","title":"EP","entries":[
+ {"extractor_key":"Soundcloud","url":"https://cf-media.sndcdn.com/a.mp3","webpage_url":"https://soundcloud.com/band/a","title":"A","uploader":"Band","duration":205.2}]}';;
+*) echo '{"_type":"playlist","title":"Album","entries":[
+ {"_type":"url","ie_key":"Bandcamp","url":"https://band.bandcamp.com/track/b","title":"B"}]}';;
+esac
+`), 0o755)
+	f := &FFmpeg{YTDLP: script}
+	ctx := context.Background()
+
+	name, infos, err := f.LoadPlaylist(ctx, "https://m.soundcloud.com/band/sets/ep")
+	got, _ := os.ReadFile(args)
+	if err != nil || name != "EP" || len(infos) != 1 || strings.Contains(string(got), "--flat-playlist") {
+		t.Fatalf("set = %q, %+v, %v, yt-dlp args %q; want EP looked up in full", name, infos, err, got)
+	}
+	if v := infos[0]; v.Identifier != "https://soundcloud.com/band/a" || v.Title != "A" || v.Author != "Band" ||
+		v.Length != 205200 || v.IsStream || !v.IsSeekable || v.SourceName != "soundcloud" {
+		t.Errorf("set track = %+v", v)
+	}
+
+	name, infos, err = f.LoadPlaylist(ctx, "https://band.bandcamp.com/album/lp")
+	got, _ = os.ReadFile(args)
+	if err != nil || name != "Album" || len(infos) != 1 || !strings.Contains(string(got), "--flat-playlist") {
+		t.Fatalf("album = %q, %+v, %v, yt-dlp args %q; want Album listed flat", name, infos, err, got)
+	}
+	if v := infos[0]; v.Identifier != "https://band.bandcamp.com/track/b" || v.Title != "B" ||
+		v.IsStream || !v.IsSeekable || v.SourceName != "bandcamp" {
+		t.Errorf("album track = %+v, want a seekable song of unknown length", v)
+	}
+
+	for _, id := range []string{"https://soundcloud.com/band/sets", "https://soundcloud.com/band/a",
+		"https://example.com/band/sets/ep", "https://band.bandcamp.com/track/b", "https://bandcamp.com/album/lp"} {
+		if _, _, err := f.LoadPlaylist(ctx, id); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("LoadPlaylist(%q) = %v, want ErrUnsupported", id, err)
+		}
+	}
+}
+
 // TestYouTubePipeline runs real ffmpeg behind a fake yt-dlp that prints
 // metadata for -J and streams a tone file for -o -, for a YouTube link and
 // for a web page ffprobe can't read.
