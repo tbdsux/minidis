@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/tbdsux/minidis/discord"
@@ -397,10 +398,20 @@ func (s *Session) CurrentUserEdit(ctx context.Context, params *discord.CurrentUs
 
 // CurrentUserGuilds lists up to limit guilds the bot is in (200 at most,
 // the default when 0), with IDs after afterID if it is not empty. The guilds
-// are partial, with their approximate member counts.
+// are partial, with their approximate member counts. A bot with large bot
+// sharding needs CurrentUserGuildsQuery or CurrentUserGuildsAll instead.
 func (s *Session) CurrentUserGuilds(ctx context.Context, limit int, afterID string) ([]*discord.Guild, error) {
-	path := new(query).num("limit", limit).str("after", afterID).str("with_counts", "true").on("/users/@me/guilds")
-	return fetch[[]*discord.Guild](ctx, s, path)
+	return s.CurrentUserGuildsQuery(ctx, discord.UserGuildsQuery{Limit: limit, After: afterID})
+}
+
+// CurrentUserGuildsQuery lists guilds the bot is in, like CurrentUserGuilds,
+// before or after a guild, or of one shard.
+func (s *Session) CurrentUserGuildsQuery(ctx context.Context, q discord.UserGuildsQuery) ([]*discord.Guild, error) {
+	params := new(query).num("limit", q.Limit).str("before", q.Before).str("after", q.After).flag("with_counts", true)
+	if q.Shard != nil {
+		params.str("shard", strconv.Itoa(*q.Shard))
+	}
+	return fetch[[]*discord.Guild](ctx, s, params.on("/users/@me/guilds"))
 }
 
 // VoiceRegions lists the voice regions.

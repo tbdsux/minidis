@@ -292,6 +292,10 @@ func TestAPIEndpoints(t *testing.T) {
 			_, err := s.CurrentUserGuilds(ctx, 2, "A")
 			return err
 		}},
+		{"GET /users/@me/guilds?before=B&limit=2&shard=0&with_counts=true", func(s *Session) error {
+			_, err := s.CurrentUserGuildsQuery(ctx, discord.UserGuildsQuery{Limit: 2, Before: "B", Shard: discord.Int(0)})
+			return err
+		}},
 		{"GET /applications/A/commands?with_localizations=true", func(s *Session) error { _, err := s.ApplicationCommands(ctx, "A", ""); return err }},
 		{"GET /voice/regions", func(s *Session) error { _, err := s.VoiceRegions(ctx); return err }},
 		{"GET /applications/@me", func(s *Session) error { _, err := s.CurrentApplication(ctx); return err }},
