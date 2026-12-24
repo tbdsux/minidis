@@ -44,6 +44,33 @@ bot.HandleComponent("language", func(c *minidis.ComponentContext) error {
 })
 ```
 
+## Overflow menus
+
+A `discord.OverflowMenu` is a button that opens a menu of up to eight further actions, in groups. It goes in an `ActionsRow`, next to buttons, or is the `Accessory` of a `discord.Section`. Its items are handled by their custom IDs, like buttons, and one with `discord.MenuActionItemLink` has a `URL` instead:
+
+```go
+c.ReplyWith(minidis.Message{
+	Flags: discord.MessageFlagsIsComponentsV2, // overflow menus need it
+	Components: []discord.MessageComponent{
+		discord.TextDisplay{Content: "Ann was reported."},
+		discord.ActionsRow{Components: []discord.MessageComponent{
+			discord.Button{Label: "Warn", Style: discord.PrimaryButton, CustomID: "warn"},
+			discord.OverflowMenu{Groups: []discord.OverflowMenuGroup{{
+				Label: "More",
+				Components: []discord.MessageComponent{
+					discord.MenuActionItem{Label: "Kick", CustomID: "kick"},
+					discord.MenuActionItem{Label: "Ban", CustomID: "ban", Style: discord.MenuActionItemDanger},
+				},
+			}}},
+		}},
+	},
+})
+
+bot.HandleComponent("ban", func(c *minidis.ComponentContext) error { ... })
+```
+
+See [Components V2 layouts](./responding.md#components-v2-layouts) for what else such a message holds.
+
 ## Responding to a component
 
 A component handler can respond like a command, with `Reply`, `ReplyModal` and the others, or change the message that holds the component:
@@ -187,9 +214,10 @@ The submitted values are read by the custom IDs of their components:
 | `discord.RadioGroup`                              | `c.Text`, the chosen value    |
 | `discord.SelectMenu`, `discord.CheckboxGroup`     | `c.Selected`, the chosen values |
 | `discord.Checkbox`                                | `c.Checked`                   |
+| `discord.ColorPicker`                             | `c.Color`, as `0xRRGGBB`, and whether one was chosen |
 | `discord.FileUpload`                              | `c.Attachments`, or `c.Selected` for their IDs |
 
-`c.Component(id)` returns the submitted component itself. See the [modals example](../example/modals/main.go) for every kind of input.
+`c.Component(id)` returns the submitted component itself. See the [modals example](../example/modals/main.go) for more kinds of input.
 
 A modal handler responds like a command. A modal opened from a component can also change that component's message with `c.Update`, `c.UpdateWith` and `c.DeferUpdate`.
 

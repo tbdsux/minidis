@@ -18,6 +18,8 @@ func TestModalValueHelpers(t *testing.T) {
 		{"type":18,"component":{"type":22,"custom_id":"toppings","values":["a","b"]}},
 		{"type":18,"component":{"type":23,"custom_id":"agree","value":true}},
 		{"type":18,"component":{"type":3,"custom_id":"lang","values":["go"]}},
+		{"type":18,"component":{"type":28,"custom_id":"accent","value":0}},
+		{"type":18,"component":{"type":28,"custom_id":"banner","value":null}},
 		{"type":18,"component":{"type":19,"custom_id":"files","values":["f1","missing"]}}
 	]`
 	resolved := `{"attachments":{"f1":{"id":"f1","filename":"a.png"}}}`
@@ -38,6 +40,14 @@ func TestModalValueHelpers(t *testing.T) {
 		}
 		if !c.Checked("agree") || c.Checked("name") || c.Checked("nope") {
 			t.Error("Checked is wrong")
+		}
+		if rgb, ok := c.Color("accent"); !ok || rgb != 0 {
+			t.Errorf("Color of black = %d, %t", rgb, ok)
+		}
+		for _, id := range []string{"banner", "name", "nope"} {
+			if _, ok := c.Color(id); ok {
+				t.Errorf("Color(%q) found a color", id)
+			}
 		}
 		if files := c.Attachments("files"); len(files) != 1 || files[0].ID != "f1" {
 			t.Errorf("Attachments = %+v", files)

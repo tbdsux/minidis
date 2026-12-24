@@ -7,7 +7,8 @@ import (
 	"github.com/tbdsux/minidis/discord"
 )
 
-// ComponentContext is passed to the handler of a button or select menu.
+// ComponentContext is passed to the handler of a button, a select menu or an
+// item of an overflow menu.
 type ComponentContext struct {
 	*Context
 	Data discord.MessageComponentInteractionData

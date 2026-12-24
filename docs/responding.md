@@ -86,7 +86,7 @@ A modal must be the first response, so it cannot follow a deferral. See [Compone
 
 ## Components V2 layouts
 
-Set `discord.MessageFlagsIsComponentsV2` to lay a message out with components only, such as `discord.Container`, `discord.Section`, `discord.TextDisplay`, `discord.MediaGallery` and `discord.Separator`. `Content`, `Embeds` and `Poll` must then be empty:
+Set `discord.MessageFlagsIsComponentsV2` to lay a message out with components only, such as `discord.Container`, `discord.Section`, `discord.TextDisplay`, `discord.MediaGallery`, `discord.Collapsible` and `discord.Separator`. `Content`, `Embeds` and `Poll` must then be empty:
 
 ```go
 c.ReplyWith(minidis.Message{

@@ -29,6 +29,10 @@ const (
 	RadioGroupComponent            ComponentType = 21
 	CheckboxGroupComponent         ComponentType = 22
 	CheckboxComponent              ComponentType = 23
+	CollapsibleComponent           ComponentType = 24
+	OverflowMenuComponent          ComponentType = 25
+	MenuActionItemComponent        ComponentType = 26
+	ColorPickerComponent           ComponentType = 28
 )
 
 // MessageComponent is any component that can be sent to or received from Discord.
@@ -101,6 +105,14 @@ func newComponent(t ComponentType) MessageComponent {
 		return &CheckboxGroup{}
 	case CheckboxComponent:
 		return &Checkbox{}
+	case CollapsibleComponent:
+		return &Collapsible{}
+	case OverflowMenuComponent:
+		return &OverflowMenu{}
+	case MenuActionItemComponent:
+		return &MenuActionItem{}
+	case ColorPickerComponent:
+		return &ColorPicker{}
 	default:
 		return nil
 	}
@@ -158,7 +170,7 @@ func (c UnknownComponent) Type() ComponentType { return c.Kind }
 // MarshalJSON implements json.Marshaler, returning the component as received.
 func (c UnknownComponent) MarshalJSON() ([]byte, error) { return c.Raw, nil }
 
-// ActionsRow is a container for buttons or a select menu.
+// ActionsRow is a container for buttons and overflow menus, or a select menu.
 type ActionsRow struct {
 	ID         int           `json:"id,omitempty"`
 	Components ComponentList `json:"components"`
@@ -290,8 +302,8 @@ func (c TextInput) MarshalJSON() ([]byte, error) {
 }
 
 // Label titles a single interactive component in a modal: a TextInput, a
-// SelectMenu of any kind, a FileUpload, a RadioGroup, a CheckboxGroup or a
-// Checkbox.
+// SelectMenu of any kind, a FileUpload, a RadioGroup, a CheckboxGroup, a
+// Checkbox or a ColorPicker.
 type Label struct {
 	ID          int              `json:"id,omitempty"`
 	Label       string           `json:"label,omitempty"`
@@ -408,14 +420,144 @@ func (c Checkbox) MarshalJSON() ([]byte, error) {
 	return marshalComponent(c.Type(), alias(c))
 }
 
-// The components below need MessageFlagsIsComponentsV2 on the message.
-
-// UnfurledMediaItem references media by URL or attachment://filename.
-type UnfurledMediaItem struct {
-	URL string `json:"url"`
+// ColorPicker lets a user choose a color in a modal.
+type ColorPicker struct {
+	ID       int    `json:"id,omitempty"`
+	CustomID string `json:"custom_id"`
+	Required *bool  `json:"required,omitempty"` // Discord defaults this to true
+	Default  *int   `json:"default,omitempty"`  // selected at first, such as 0x5865F2
+	Value    *int   `json:"value,omitempty"`    // received on modal submit; nil if nothing was picked
 }
 
-// Section shows text next to an accessory (a Button or Thumbnail).
+// Type returns the type of the component.
+func (ColorPicker) Type() ComponentType { return ColorPickerComponent }
+
+// MarshalJSON implements json.Marshaler, adding the component type.
+func (c ColorPicker) MarshalJSON() ([]byte, error) {
+	type alias ColorPicker
+	return marshalComponent(c.Type(), alias(c))
+}
+
+// The components below need MessageFlagsIsComponentsV2 on the message.
+
+// UnfurledMediaItem references media by URL or attachment://filename. The
+// other fields are only received.
+type UnfurledMediaItem struct {
+	URL                string `json:"url"`
+	ProxyURL           string `json:"proxy_url,omitempty"`
+	Width              int    `json:"width,omitempty"`
+	Height             int    `json:"height,omitempty"`
+	Placeholder        string `json:"placeholder,omitempty"` // a thumbhash
+	PlaceholderVersion int    `json:"placeholder_version,omitempty"`
+	ContentType        string `json:"content_type,omitempty"`
+	Flags              int    `json:"flags,omitempty"`
+	AttachmentID       string `json:"attachment_id,omitempty"` // of an uploaded file
+
+	// ContentScanMetadata is what Discord found in the media. It is nil until
+	// the media is scanned, which can be after the message is sent, and then
+	// comes in a MESSAGE_UPDATE event.
+	ContentScanMetadata *ContentScanMetadata `json:"content_scan_metadata,omitempty"`
+}
+
+// MediaItemFlagIsAnimated is set in UnfurledMediaItem.Flags for an animated
+// image.
+const MediaItemFlagIsAnimated = 1 << 0
+
+// ContentScanMetadata is what Discord's content scanning found.
+type ContentScanMetadata struct {
+	Flags int `json:"flags"`
+}
+
+// Content scan flags, for ContentScanMetadata.Flags.
+const (
+	ContentScanFlagIsExplicitContent = 1 << 0
+	ContentScanFlagIsGoreContent     = 1 << 1
+	ContentScanFlagIsSelfHarmContent = 1 << 2
+)
+
+// OverflowMenu is a button that opens a menu of further actions. It goes in an
+// ActionsRow, next to buttons, or is the accessory of a Section.
+type OverflowMenu struct {
+	ID     int                 `json:"id,omitempty"`
+	Groups []OverflowMenuGroup `json:"groups"` // up to 8, with up to 8 items in all
+}
+
+// OverflowMenuGroup is a part of an OverflowMenu, with an optional title. Its
+// Components are MenuActionItems.
+type OverflowMenuGroup struct {
+	Label      string        `json:"label,omitempty"`
+	Components ComponentList `json:"components"`
+}
+
+// Type returns the type of the component.
+func (OverflowMenu) Type() ComponentType { return OverflowMenuComponent }
+
+// MarshalJSON implements json.Marshaler, adding the component type.
+func (c OverflowMenu) MarshalJSON() ([]byte, error) {
+	type alias OverflowMenu
+	return marshalComponent(c.Type(), alias(c))
+}
+
+// MenuActionItemStyle is the appearance of a MenuActionItem.
+type MenuActionItemStyle int
+
+const (
+	MenuActionItemDefault MenuActionItemStyle = 1
+	MenuActionItemDanger  MenuActionItemStyle = 2
+	MenuActionItemLink    MenuActionItemStyle = 3
+)
+
+// MenuActionItem is an action in an OverflowMenu. A click on one is handled by
+// its CustomID, as that of a Button is, except for MenuActionItemLink, which
+// has a URL instead.
+type MenuActionItem struct {
+	ID          int                 `json:"id,omitempty"`
+	CustomID    string              `json:"custom_id,omitempty"`
+	Label       string              `json:"label"`
+	Style       MenuActionItemStyle `json:"style,omitempty"` // Discord defaults this to MenuActionItemDefault
+	Description string              `json:"description,omitempty"`
+	URL         string              `json:"url,omitempty"`
+	Emoji       *ComponentEmoji     `json:"emoji,omitempty"`
+	Disabled    bool                `json:"disabled,omitempty"`
+}
+
+// Type returns the type of the component.
+func (MenuActionItem) Type() ComponentType { return MenuActionItemComponent }
+
+// MarshalJSON implements json.Marshaler, adding the component type.
+func (c MenuActionItem) MarshalJSON() ([]byte, error) {
+	type alias MenuActionItem
+	return marshalComponent(c.Type(), alias(c))
+}
+
+// Collapsible shows items that each user can expand and collapse for
+// themselves, which sends no interaction.
+type Collapsible struct {
+	ID    int               `json:"id,omitempty"`
+	Items []CollapsibleItem `json:"items"` // 1 to 10
+}
+
+// CollapsibleItem is a part of a Collapsible. Its Label and Description are
+// plain text, and its Components can be anything a Container takes other than
+// another Collapsible.
+type CollapsibleItem struct {
+	Label       string        `json:"label"`
+	Description string        `json:"description,omitempty"`
+	Expanded    bool          `json:"expanded,omitempty"` // at first
+	Components  ComponentList `json:"components"`
+}
+
+// Type returns the type of the component.
+func (Collapsible) Type() ComponentType { return CollapsibleComponent }
+
+// MarshalJSON implements json.Marshaler, adding the component type.
+func (c Collapsible) MarshalJSON() ([]byte, error) {
+	type alias Collapsible
+	return marshalComponent(c.Type(), alias(c))
+}
+
+// Section shows text next to an accessory (a Button, OverflowMenu or
+// Thumbnail).
 type Section struct {
 	ID         int              `json:"id,omitempty"`
 	Components ComponentList    `json:"components"`
@@ -462,12 +604,25 @@ func (c TextDisplay) MarshalJSON() ([]byte, error) {
 	return marshalComponent(c.Type(), alias(c))
 }
 
+// ThumbnailSize is how large a Thumbnail is. The responsive sizes shrink
+// where there is less room, such as on mobile.
+type ThumbnailSize int
+
+const (
+	ThumbnailLargeResponsive  ThumbnailSize = 0 // the default
+	ThumbnailLarge            ThumbnailSize = 1
+	ThumbnailMediumResponsive ThumbnailSize = 2
+	ThumbnailMedium           ThumbnailSize = 3
+	ThumbnailSmall            ThumbnailSize = 4
+)
+
 // Thumbnail is a small image, used as a Section accessory.
 type Thumbnail struct {
 	ID          int               `json:"id,omitempty"`
 	Media       UnfurledMediaItem `json:"media"`
 	Description string            `json:"description,omitempty"`
 	Spoiler     bool              `json:"spoiler,omitempty"`
+	Size        ThumbnailSize     `json:"size,omitempty"`
 }
 
 // Type returns the type of the component.
@@ -506,6 +661,8 @@ type FileComponent struct {
 	ID      int               `json:"id,omitempty"`
 	File    UnfurledMediaItem `json:"file"`
 	Spoiler bool              `json:"spoiler,omitempty"`
+	Name    string            `json:"name,omitempty"` // only received
+	Size    int               `json:"size,omitempty"` // in bytes; only received
 }
 
 // Type returns the type of the component.
