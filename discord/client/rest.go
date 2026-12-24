@@ -472,10 +472,11 @@ func commandsPath(appID, guildID string) string {
 	return "/applications/" + esc(appID) + "/guilds/" + esc(guildID) + "/commands"
 }
 
-// ApplicationCommands lists an app's commands. An empty guildID means global commands.
+// ApplicationCommands lists an app's commands, with their localizations. An
+// empty guildID means global commands.
 func (s *Session) ApplicationCommands(ctx context.Context, appID, guildID string) ([]*discord.ApplicationCommand, error) {
 	var out []*discord.ApplicationCommand
-	err := s.Request(ctx, http.MethodGet, commandsPath(appID, guildID), nil, &out)
+	err := s.Request(ctx, http.MethodGet, commandsPath(appID, guildID)+"?with_localizations=true", nil, &out)
 	return out, err
 }
 

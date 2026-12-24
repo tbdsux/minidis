@@ -292,6 +292,7 @@ func TestAPIEndpoints(t *testing.T) {
 			_, err := s.CurrentUserGuilds(ctx, 2, "A")
 			return err
 		}},
+		{"GET /applications/A/commands?with_localizations=true", func(s *Session) error { _, err := s.ApplicationCommands(ctx, "A", ""); return err }},
 		{"GET /voice/regions", func(s *Session) error { _, err := s.VoiceRegions(ctx); return err }},
 		{"GET /applications/@me", func(s *Session) error { _, err := s.CurrentApplication(ctx); return err }},
 		{"PATCH /applications/@me", func(s *Session) error {
