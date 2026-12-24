@@ -388,7 +388,9 @@ func (s *Session) roundTrip(ctx context.Context, bot bool, method, path, content
 	}
 
 	if auth, ok := ctx.Value(clientAuthKey{}).(string); ok {
-		req.Header.Set("Authorization", auth)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
 	} else if bot && s.Token != "" {
 		req.Header.Set("Authorization", s.Token)
 	}

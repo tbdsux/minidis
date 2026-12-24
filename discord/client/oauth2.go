@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -27,8 +29,12 @@ const authorizeURL = "https://discord.com/oauth2/authorize"
 //	user := client.New("Bearer " + token.AccessToken)
 //	me, err := user.CurrentUser(ctx)
 type OAuth2Config struct {
-	ClientID     string
-	ClientSecret string // never leaves the token endpoints
+	ClientID string
+
+	// ClientSecret never leaves the token endpoints. It can be empty for
+	// OAuth2ExchangePKCE, and for OAuth2Refresh if Public Client is enabled for
+	// the app in the developer portal.
+	ClientSecret string
 
 	// RedirectURI is where Discord sends the user back with a code. It must
 	// be one registered for the app. Leave it empty for the bot flow, which
@@ -54,6 +60,20 @@ type AuthorizeOptions struct {
 	Permissions        int64
 	GuildID            string
 	DisableGuildSelect bool
+
+	// Verifier, from OAuth2Verifier, protects the code with PKCE: only
+	// OAuth2ExchangePKCE with the same verifier can use it. The URL only has a
+	// hash of it. Discord refuses it with the role_connections.write scope.
+	Verifier string
+}
+
+// OAuth2Verifier returns a new PKCE verifier for AuthorizeOptions.Verifier.
+// Make one for each authorization, and keep it with the state until the
+// exchange, out of the user's reach.
+func OAuth2Verifier() string {
+	b := make([]byte, 32)
+	rand.Read(b) // never fails
+	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 // AuthorizeURL returns the link that asks a user to authorize the app for
@@ -88,6 +108,11 @@ func (c *OAuth2Config) AuthorizeURL(state string, opts *AuthorizeOptions) string
 		if opts.DisableGuildSelect {
 			q.Set("disable_guild_select", "true")
 		}
+		if opts.Verifier != "" {
+			hash := sha256.Sum256([]byte(opts.Verifier))
+			q.Set("code_challenge", base64.RawURLEncoding.EncodeToString(hash[:]))
+			q.Set("code_challenge_method", "S256")
+		}
 	}
 
 	// url.Values encodes spaces as "+", which Discord reads as a space too.
@@ -108,9 +133,18 @@ func needsCode(scopes []string) bool {
 // OAuth2Exchange trades the code from an authorization redirect for the
 // user's access token. Check the redirect's state before calling it.
 func (s *Session) OAuth2Exchange(ctx context.Context, c *OAuth2Config, code string) (*discord.OAuth2Token, error) {
+	return s.OAuth2ExchangePKCE(ctx, c, code, "")
+}
+
+// OAuth2ExchangePKCE is OAuth2Exchange for a code from an authorization URL
+// made with AuthorizeOptions.Verifier, which it needs too.
+func (s *Session) OAuth2ExchangePKCE(ctx context.Context, c *OAuth2Config, code, verifier string) (*discord.OAuth2Token, error) {
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}}
 	if c.RedirectURI != "" {
 		form.Set("redirect_uri", c.RedirectURI)
+	}
+	if verifier != "" {
+		form.Set("code_verifier", verifier)
 	}
 	return s.oauth2Token(ctx, c, form)
 }
@@ -152,14 +186,21 @@ func (s *Session) oauth2Token(ctx context.Context, c *OAuth2Config, form url.Val
 }
 
 // clientAuthKey carries the Authorization value of a request that the app's
-// client credentials authenticate, in place of the session's token.
+// client credentials authenticate, in place of the session's token. It is
+// empty for an app without a secret, whose ID is in the body.
 type clientAuthKey struct{}
 
 // oauth2Post sends form to an OAuth2 endpoint, authenticated with HTTP Basic
-// as RFC 6749 section 2.3.1 describes.
+// as RFC 6749 section 2.3.1 describes, or without a secret, with the client ID
+// in the form.
 func (s *Session) oauth2Post(ctx context.Context, c *OAuth2Config, path string, form url.Values, out any) error {
-	basic := base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(c.ClientID) + ":" + url.QueryEscape(c.ClientSecret)))
-	ctx = context.WithValue(ctx, clientAuthKey{}, "Basic "+basic)
+	auth := ""
+	if c.ClientSecret != "" {
+		auth = "Basic " + base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(c.ClientID)+":"+url.QueryEscape(c.ClientSecret)))
+	} else {
+		form.Set("client_id", c.ClientID)
+	}
+	ctx = context.WithValue(ctx, clientAuthKey{}, auth)
 
 	err := s.send(ctx, http.MethodPost, path, "application/x-www-form-urlencoded", []byte(form.Encode()), out)
 

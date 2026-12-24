@@ -59,6 +59,55 @@ func TestAuthorizeURL(t *testing.T) {
 	}
 }
 
+func TestAuthorizeURLWithPKCE(t *testing.T) {
+	// The example of RFC 7636, appendix B.
+	u, err := url.Parse(testOAuth2.AuthorizeURL("xyz", &AuthorizeOptions{Verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := u.Query(); q.Get("code_challenge") != "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" || q.Get("code_challenge_method") != "S256" {
+		t.Errorf("query = %v", q)
+	}
+	if strings.Contains(u.String(), "dBjft") {
+		t.Error("the URL has the verifier")
+	}
+
+	a, b := OAuth2Verifier(), OAuth2Verifier()
+	if len(a) < 43 || a == b || strings.Trim(a, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+		t.Errorf("verifiers %q and %q", a, b)
+	}
+}
+
+func TestOAuth2WithoutSecret(t *testing.T) {
+	public := &OAuth2Config{ClientID: "123", RedirectURI: "https://example.com/callback"}
+	var form url.Values
+	s := newRESTSession(t, func(w http.ResponseWriter, r *http.Request) {
+		if auth, ok := r.Header["Authorization"]; ok {
+			t.Errorf("Authorization = %q, want none", auth)
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		form = r.PostForm
+		io.WriteString(w, `{"access_token":"A"}`)
+	})
+
+	if _, err := s.OAuth2ExchangePKCE(context.Background(), public, "CODE", "VERIFIER"); err != nil {
+		t.Fatal(err)
+	}
+	if want := (url.Values{"grant_type": {"authorization_code"}, "code": {"CODE"}, "redirect_uri": {"https://example.com/callback"},
+		"code_verifier": {"VERIFIER"}, "client_id": {"123"}}); !reflect.DeepEqual(form, want) {
+		t.Errorf("form = %v, want %v", form, want)
+	}
+
+	if _, err := s.OAuth2Refresh(context.Background(), public, "REFRESH"); err != nil {
+		t.Fatal(err)
+	}
+	if want := (url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"REFRESH"}, "client_id": {"123"}}); !reflect.DeepEqual(form, want) {
+		t.Errorf("form = %v, want %v", form, want)
+	}
+}
+
 func TestOAuth2TokenRequests(t *testing.T) {
 	ctx := context.Background()
 	wantAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte("123:s3cr%3Aet"))
@@ -71,6 +120,10 @@ func TestOAuth2TokenRequests(t *testing.T) {
 	}{
 		{"exchange", "/oauth2/token", url.Values{"grant_type": {"authorization_code"}, "code": {"CODE"}, "redirect_uri": {"https://example.com/callback"}},
 			func(s *Session) (*discord.OAuth2Token, error) { return s.OAuth2Exchange(ctx, testOAuth2, "CODE") }},
+		{"exchange with PKCE", "/oauth2/token", url.Values{"grant_type": {"authorization_code"}, "code": {"CODE"}, "redirect_uri": {"https://example.com/callback"}, "code_verifier": {"V"}},
+			func(s *Session) (*discord.OAuth2Token, error) {
+				return s.OAuth2ExchangePKCE(ctx, testOAuth2, "CODE", "V")
+			}},
 		{"refresh", "/oauth2/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"REFRESH"}},
 			func(s *Session) (*discord.OAuth2Token, error) { return s.OAuth2Refresh(ctx, testOAuth2, "REFRESH") }},
 		{"client credentials", "/oauth2/token", url.Values{"grant_type": {"client_credentials"}, "scope": {"identify guilds.join"}},

@@ -138,6 +138,18 @@ tok, err := s.OAuth2Exchange(ctx, oauth, r.URL.Query().Get("code"))
 
 `AuthorizeURL` also makes bot invite links: leave `RedirectURI` empty, ask for the `bot` scope, and set `Permissions`, `GuildID` or `DisableGuildSelect` in `client.AuthorizeOptions`. `Prompt` asks again a user who already authorized the app (`consent`) or skips asking (`none`), and `IntegrationType` installs the app to a guild or the user with the `applications.commands` scope.
 
+Protect the code with PKCE by giving each authorization a verifier of its own, kept with the state. A code taken from the redirect is then of no use without it. Discord does not allow it with the `role_connections.write` scope:
+
+```go
+verifier := client.OAuth2Verifier()
+link := oauth.AuthorizeURL(state, &client.AuthorizeOptions{Verifier: verifier})
+
+// back at the redirect URI:
+tok, err := s.OAuth2ExchangePKCE(ctx, oauth, code, verifier)
+```
+
+With a verifier, `ClientSecret` can be left empty, for an app that cannot keep one. Refreshing its tokens without a secret also needs **Public Client** turned on, on the app's **OAuth2** page. An app that signs users in with other providers too should check that the redirect's `iss` parameter is `https://discord.com`.
+
 The token methods go through any `Session`, the bot's included, and its rate limiting. They authenticate with the client ID and secret, not the session's token, and a failure is a `*client.RESTError` whose `Message` is the OAuth2 error, such as `invalid_grant`. `tok.Expiry` says when the access token runs out; `s.OAuth2Refresh(ctx, oauth, tok.RefreshToken)` gets a new one, along with a new refresh token to store in place of the old one. `s.OAuth2Revoke` ends the authorization, and `s.OAuth2ClientCredentials` gets a token for the app's owner, for testing.
 
 A `Session` made with the user's token calls the API as them, with rate limits of its own:
