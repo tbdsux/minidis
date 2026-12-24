@@ -22,6 +22,9 @@ func Int(v int) *int { return &v }
 // DefaultMemberPermissions.
 func Int64(v int64) *int64 { return &v }
 
+// Float64 returns a pointer to v, for optional number fields.
+func Float64(v float64) *float64 { return &v }
+
 // Locale is a language code supported by Discord.
 type Locale string
 

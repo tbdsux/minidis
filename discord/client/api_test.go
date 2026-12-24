@@ -8,6 +8,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -368,6 +369,46 @@ func TestAPIEndpoints(t *testing.T) {
 		{"DELETE /applications/A/entitlements/E", func(s *Session) error { return s.TestEntitlementDelete(ctx, "A", "E") }},
 		{"GET /skus/K/subscriptions?user_id=U", func(s *Session) error { _, err := s.SKUSubscriptions(ctx, "K", "U", 0, ""); return err }},
 		{"GET /skus/K/subscriptions/S", func(s *Session) error { _, err := s.SKUSubscription(ctx, "K", "S"); return err }},
+
+		// The Social SDK.
+		{"POST /lobbies", func(s *Session) error { _, err := s.LobbyCreate(ctx, nil); return err }},
+		{"PUT /lobbies", func(s *Session) error { _, err := s.LobbyJoin(ctx, &discord.LobbyJoinParams{Secret: "s"}); return err }},
+		{"GET /lobbies/L", func(s *Session) error { _, err := s.Lobby(ctx, "L"); return err }},
+		{"PATCH /lobbies/L", func(s *Session) error { _, err := s.LobbyEdit(ctx, "L", &discord.LobbyParams{}); return err }},
+		{"DELETE /lobbies/L", func(s *Session) error { return s.LobbyDelete(ctx, "L") }},
+		{"PUT /lobbies/L/members/U", func(s *Session) error { _, err := s.LobbyMemberSet(ctx, "L", "U", nil); return err }},
+		{"POST /lobbies/L/members/bulk", func(s *Session) error { _, err := s.LobbyMembersEdit(ctx, "L", nil); return err }},
+		{"DELETE /lobbies/L/members/U", func(s *Session) error { return s.LobbyMemberRemove(ctx, "L", "U") }},
+		{"DELETE /lobbies/L/members/@me", func(s *Session) error { return s.LobbyLeave(ctx, "L") }},
+		{"PATCH /lobbies/L/channel-linking", func(s *Session) error { _, err := s.LobbyChannelLink(ctx, "L", "C"); return err }},
+		{"POST /lobbies/L/members/@me/invites", func(s *Session) error { _, err := s.LobbyInviteCreate(ctx, "L", ""); return err }},
+		{"POST /lobbies/L/members/U/invites", func(s *Session) error { _, err := s.LobbyInviteCreate(ctx, "L", "U"); return err }},
+		{"POST /lobbies/L/messages", func(s *Session) error {
+			_, err := s.LobbyMessageSend(ctx, "L", &discord.LobbyMessageParams{Content: "hi"})
+			return err
+		}},
+		{"GET /lobbies/L/messages?limit=5", func(s *Session) error { _, err := s.LobbyMessages(ctx, "L", 5); return err }},
+		{"PUT /lobbies/L/messages/M/moderation-metadata", func(s *Session) error {
+			return s.LobbyMessageModerate(ctx, "L", "M", map[string]string{"action": "hide"})
+		}},
+		{"PUT /partner-sdk/dms/U/V/messages/M/moderation-metadata", func(s *Session) error {
+			return s.GameDirectMessageModerate(ctx, "U", "V", "M", map[string]string{"action": "hide"})
+		}},
+		{"GET /applications/A/users/U/identities/x%2Fy/profile", func(s *Session) error {
+			_, err := s.ApplicationIdentityProfile(ctx, "A", "U", "x/y")
+			return err
+		}},
+		{"PATCH /applications/A/users/U/identities/x/profile", func(s *Session) error {
+			return s.ApplicationIdentityProfileEdit(ctx, "A", "U", "x", &discord.ApplicationIdentityProfileParams{})
+		}},
+		{"GET /users/U/application-identities/A", func(s *Session) error { _, err := s.UserApplicationIdentities(ctx, "U", "A"); return err }},
+		{"GET /applications/A/application-identities/STEAM/x?provider_id=p", func(s *Session) error {
+			_, err := s.ApplicationIdentities(ctx, "A", "STEAM", "x", "p")
+			return err
+		}},
+		{"POST /users/U/application-identities/A/NONE/x/delete", func(s *Session) error {
+			return s.ApplicationIdentityDelete(ctx, "A", &discord.ApplicationIdentity{UserID: "U", ProviderType: "NONE", ProviderIssuedUserID: "x"})
+		}},
 	}
 
 	for _, tt := range tests {
@@ -534,6 +575,47 @@ func TestInviteTargetUsers(t *testing.T) {
 
 	if err := s.InviteTargetUsersSet(ctx, "c", []string{"1", "2"}); err != nil || len(form) != 1 || form["target_users_file"] != "1\n2" {
 		t.Errorf("form = %v, %v", form, err)
+	}
+}
+
+func TestLobbyAndProfileBodies(t *testing.T) {
+	ctx := context.Background()
+
+	// An empty value that is not nil clears the field, and nil leaves it.
+	body := captureBody(t, `{}`, func(s *Session) error {
+		_, err := s.LobbyEdit(ctx, "L", &discord.LobbyParams{Metadata: map[string]string{}, Members: []discord.LobbyMemberParams{
+			{ID: "U", AdditionalName: discord.Null[string]()},
+		}})
+		return err
+	})
+	if !reflect.DeepEqual(body, map[string]any{"metadata": map[string]any{}, "members": []any{map[string]any{"id": "U", "additional_name": nil}}}) {
+		t.Errorf("lobby = %v", body)
+	}
+
+	// A stat of 0 is still a stat.
+	body = captureBody(t, ``, func(s *Session) error {
+		return s.ApplicationIdentityProfileEdit(ctx, "A", "U", "x", &discord.ApplicationIdentityProfileParams{Data: &discord.ProfileData{
+			Primary: &discord.PrimaryProfileData{TotalWins: discord.Int(0), PlaytimeHours: discord.Float64(1.5)},
+			Dynamic: []*discord.DynamicProfileField{{Type: discord.DynamicProfileMedia, Name: "map", Value: discord.ProfileMedia{URL: "u"}}},
+		}})
+	})
+	want := map[string]any{"data": map[string]any{
+		"primary": map[string]any{"total_wins": 0.0, "playtime_hours": 1.5},
+		"dynamic": []any{map[string]any{"type": 3.0, "name": "map", "value": map[string]any{"url": "u"}}},
+	}}
+	if !reflect.DeepEqual(body, want) {
+		t.Errorf("profile = %v, want %v", body, want)
+	}
+
+	body = captureBody(t, `{"pruned":null}`, func(s *Session) error {
+		n, err := s.GuildPrune(ctx, "G", discord.PruneParams{SkipCount: true})
+		if n != 0 {
+			t.Errorf("pruned = %d", n)
+		}
+		return err
+	})
+	if !reflect.DeepEqual(body, map[string]any{"compute_prune_count": false}) {
+		t.Errorf("prune = %v", body)
 	}
 }
 

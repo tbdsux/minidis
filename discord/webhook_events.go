@@ -118,6 +118,12 @@ type LobbyMessage struct {
 	Metadata      map[string]string `json:"metadata"`
 	Flags         MessageFlags      `json:"flags"`
 	ApplicationID string            `json:"application_id"` // during an active Social SDK session
+
+	// LobbyMember only has the author's AdditionalName, and is nil without one.
+	LobbyMember *LobbyMember `json:"lobby_member"`
+
+	// ModerationMetadata is what Session.LobbyMessageModerate set.
+	ModerationMetadata map[string]string `json:"moderation_metadata"`
 }
 
 // LobbyMessageCreate is the LOBBY_MESSAGE_CREATE webhook event.

@@ -260,11 +260,22 @@ func routeKey(method, path string) (route, major string) {
 	return method + " /" + strings.Join(segments, "/"), strings.Join(kept, "/")
 }
 
-// isCode reports whether segments[i] is an emoji or an invite or template
-// code. They share their route's limit, and left literal would add a route
-// for each one.
+// isCode reports whether segments[i] is an emoji, an invite or template code,
+// or an ID that is not a snowflake: of a running Activity, or of a user in an
+// app's own system. They share their route's limit, and left literal would add
+// a route for each one.
 func isCode(segments []string, i int) bool {
-	return i > 0 && (segments[i-1] == "reactions" || segments[i-1] == "invites" || segments[i-1] == "templates")
+	if i == 0 {
+		return false
+	}
+	switch segments[i-1] {
+	case "reactions", "invites", "templates", "activity-instances", "identities":
+		return true
+	}
+	// /applications/:id/application-identities/<provider type>/<user ID> and
+	// /users/:id/application-identities/:id/<provider type>/<user ID>/delete
+	return len(segments) > 2 && segments[2] == "application-identities" &&
+		(segments[0] == "applications" && i == 4 || segments[0] == "users" && i == 5)
 }
 
 // routeTemplate is path with every ID, token and code replaced, unlike

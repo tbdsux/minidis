@@ -368,6 +368,10 @@ func TestRouteKey(t *testing.T) {
 		{"/invites/abc", "GET /invites/:code", ""},
 		{"/guilds/templates/abc", "GET /guilds/templates/:code", "templates"},
 		{"/invites/abc/target-users/123456789012345678", "GET /invites/:code/target-users/:id", ""},
+		{"/applications/123456789012345678/activity-instances/i-1-gc-2", "GET /applications/:id/activity-instances/:code", ""},
+		{"/applications/123456789012345678/users/223456789012345678/identities/ann/profile", "GET /applications/:id/users/:id/identities/:code/profile", ""},
+		{"/applications/123456789012345678/application-identities/STEAM/ann", "GET /applications/:id/application-identities/STEAM/:code", ""},
+		{"/users/123456789012345678/application-identities/223456789012345678/NONE/ann/delete", "GET /users/:id/application-identities/:id/NONE/:code/delete", ""},
 	}
 
 	for _, tt := range tests {

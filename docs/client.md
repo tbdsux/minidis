@@ -39,6 +39,7 @@ Every method takes a `context.Context` first. They cover:
 - emojis of guilds and of the app, stickers and soundboard sounds;
 - auto moderation rules, scheduled events and stage instances;
 - the bot's user and application, its running Activities, application commands, interaction responses, linked role metadata, SKUs, entitlements and subscriptions;
+- for games that use the Social SDK: lobbies and their messages, moderation metadata, and the profiles behind game stats widgets;
 - OAuth2 tokens, and the endpoints that act as a user who authorized the app (see [OAuth2](#oauth2)).
 
 The names start with what they act on, such as `ChannelMessageSend`, `GuildMemberRoleAdd` or `GuildBanCreate`; browse them on [pkg.go.dev](https://pkg.go.dev/github.com/tbdsux/minidis/discord/client#Session).
