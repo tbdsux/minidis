@@ -266,7 +266,7 @@ type VoiceChannelEffectSend struct {
 	GuildID       string          `json:"guild_id"`
 	UserID        string          `json:"user_id"`
 	Emoji         *Emoji          `json:"emoji"`
-	AnimationType *int            `json:"animation_type"`
+	AnimationType *int            `json:"animation_type"` // 0 premium, 1 basic
 	AnimationID   int             `json:"animation_id"`
 	SoundID       json.RawMessage `json:"sound_id"` // a string, or an integer for a default sound
 	SoundVolume   float64         `json:"sound_volume"`
@@ -338,6 +338,7 @@ type InviteCreate struct {
 	TargetType        InviteTargetType `json:"target_type"`
 	TargetUser        *User            `json:"target_user"`
 	TargetApplication *Application     `json:"target_application"`
+	RoleIDs           []string         `json:"role_ids"` // given to those who accept the invite
 	Temporary         bool             `json:"temporary"`
 	Uses              int              `json:"uses"`
 	ExpiresAt         *time.Time       `json:"expires_at"`

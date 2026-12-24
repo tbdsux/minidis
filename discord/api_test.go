@@ -95,6 +95,81 @@ func TestMentionsAndURLs(t *testing.T) {
 	}
 }
 
+func TestRecurrenceRule(t *testing.T) {
+	start := time.Date(2026, 7, 24, 18, 0, 0, 0, time.UTC)
+	got, err := json.Marshal([]GuildScheduledEventParams{
+		{RecurrenceRule: Some(GuildScheduledEventRecurrenceRule{
+			Start: start, Frequency: RecurrenceYearly, Interval: 1, ByMonth: []time.Month{time.July}, ByMonthDay: []int{24},
+		})},
+		{RecurrenceRule: Some(GuildScheduledEventRecurrenceRule{
+			Start: start, Frequency: RecurrenceMonthly, Interval: 1, ByNWeekday: []RecurrenceNWeekday{{N: 4, Day: RecurrenceMonday}},
+		})},
+		{RecurrenceRule: Null[GuildScheduledEventRecurrenceRule]()},
+		{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, got, `[
+		{"recurrence_rule":{"start":"2026-07-24T18:00:00Z","frequency":0,"interval":1,"by_month":[7],"by_month_day":[24]}},
+		{"recurrence_rule":{"start":"2026-07-24T18:00:00Z","frequency":1,"interval":1,"by_n_weekday":[{"n":4,"day":0}]}},
+		{"recurrence_rule":null},
+		{}
+	]`)
+
+	// As received, with the fields that do not apply sent as null.
+	var e GuildScheduledEvent
+	if err := json.Unmarshal([]byte(`{"id":"e","recurrence_rule":{"start":"2026-07-24T18:00:00+00:00","end":null,"frequency":2,"interval":2,
+		"by_weekday":[2],"by_n_weekday":null,"by_month":null,"by_month_day":null,"by_year_day":null,"count":null}}`), &e); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.RecurrenceRule; !r.Start.Equal(start) || r.Frequency != RecurrenceWeekly || r.Interval != 2 || len(r.ByWeekday) != 1 || r.ByWeekday[0] != RecurrenceWednesday || r.End != nil {
+		t.Errorf("rule = %+v", r)
+	}
+}
+
+func TestDecodeNewerFields(t *testing.T) {
+	var app Application
+	if err := json.Unmarshal([]byte(`{"id":"a","flags":64,"flags_new":"4294967360","event_webhooks_status":2,"event_webhooks_types":["ENTITLEMENT_CREATE"],
+		"team":{"id":"t","name":"Team","owner_user_id":"1","members":[{"membership_state":2,"team_id":"t","role":"admin","user":{"id":"2"}}]}}`), &app); err != nil {
+		t.Fatal(err)
+	}
+	if app.FlagsNew != 1<<32|ApplicationFlagAutoModerationRuleCreateBadge || app.EventWebhooksStatus != EventWebhooksEnabled ||
+		app.Team.OwnerUserID != "1" || app.Team.Members[0].User.ID != "2" || app.Team.Members[0].MembershipState != TeamMembershipAccepted {
+		t.Errorf("application = %+v, team %+v", app, app.Team)
+	}
+
+	var m MessageCreate
+	if err := json.Unmarshal([]byte(`{"id":"m","channel_type":5,"type":7,"actor":{"id":"9"},
+		"mentions":[{"id":"1","member":{"nick":"Ann"},"collectibles":{"nameplate":{"palette":"cobalt"}}}],
+		"attachments":[{"id":"1","flags":24,"placeholder":"x"}],
+		"embeds":[{"type":"components","flags":16,"components":[{"type":17,"components":[{"type":10,"content":"hi"}]}]},{"type":"audio","audio":{"url":"u"}}],
+		"shared_client_theme":{"colors":["5865F2"],"gradient_angle":0,"base_mix":58,"base_theme":1},
+		"role_subscription_data":{"tier_name":"Gold","total_months_subscribed":3},
+		"resolved":{"users":{"1":{"id":"1"}}}}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	if *m.ChannelType != ChannelTypeGuildNews || m.Actor.ID != "9" || m.Mentions[0].Member.Nick != "Ann" || m.Mentions[0].Collectibles.Nameplate.Palette != "cobalt" ||
+		m.Attachments[0].Flags != AttachmentFlagIsSpoiler|AttachmentFlagContainsExplicitContent || m.Embeds[0].Flags != EmbedFlagContainsExplicitContent ||
+		m.Embeds[1].Audio.URL != "u" || m.SharedClientTheme.BaseTheme != BaseThemeDark || m.RoleSubscriptionData.TotalMonthsSubscribed != 3 || m.Resolved.Users["1"] == nil {
+		t.Errorf("message = %+v", m.Message)
+	}
+	if text, ok := m.Embeds[0].Components[0].(*Container).Components[0].(*TextDisplay); !ok || text.Content != "hi" {
+		t.Errorf("embed components = %+v", m.Embeds[0].Components)
+	}
+
+	var p Presence
+	if err := json.Unmarshal([]byte(`{"client_status":{"vr":"online"},"activities":[{"name":"Game","status_display_type":null,"details_url":null,
+		"party":{"id":"p","size":[2,5]},"assets":{"large_image":"mp:x"},"secrets":{"join":"s"},"flags":3,"buttons":["Play"]},{"name":"Other","status_display_type":2}]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	a := p.Activities[0]
+	if p.ClientStatus.VR != StatusOnline || a.Party.Size[1] != 5 || a.Assets.LargeImage != "mp:x" || a.Secrets.Join != "s" || a.Buttons[0] != "Play" ||
+		a.Flags != ActivityFlagInstance|ActivityFlagJoin || p.Activities[1].StatusDisplayType != StatusDisplayDetails {
+		t.Errorf("presence = %+v, activity %+v", p, a)
+	}
+}
+
 func TestMemberPermissions(t *testing.T) {
 	guild := &Guild{ID: "g", OwnerID: "owner", Roles: []*Role{
 		{ID: "g", Permissions: PermissionViewChannel | PermissionSendMessages},

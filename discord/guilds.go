@@ -20,16 +20,17 @@ type Guild struct {
 	AFKTimeout                  int        `json:"afk_timeout"` // seconds
 	WidgetEnabled               bool       `json:"widget_enabled"`
 	WidgetChannelID             string     `json:"widget_channel_id"`
-	VerificationLevel           int        `json:"verification_level"`
-	DefaultMessageNotifications int        `json:"default_message_notifications"`
-	ExplicitContentFilter       int        `json:"explicit_content_filter"`
+	VerificationLevel           int        `json:"verification_level"`            // one of the VerificationLevel constants
+	DefaultMessageNotifications int        `json:"default_message_notifications"` // 0 all messages, 1 only mentions
+	ExplicitContentFilter       int        `json:"explicit_content_filter"`       // whose media is scanned: 0 nobody's, 1 members' without roles, 2 everyone's
 	Roles                       []*Role    `json:"roles"`
 	Emojis                      []*Emoji   `json:"emojis"`
 	Stickers                    []*Sticker `json:"stickers"`
-	Features                    []string   `json:"features"`
-	MFALevel                    int        `json:"mfa_level"`
+	Features                    []string   `json:"features"`       // the GuildFeature constants, and others
+	MFALevel                    int        `json:"mfa_level"`      // 1 if moderating needs two-factor authentication
+	ApplicationID               string     `json:"application_id"` // of the app that created the guild, if one did
 	SystemChannelID             string     `json:"system_channel_id"`
-	SystemChannelFlags          int        `json:"system_channel_flags"`
+	SystemChannelFlags          int        `json:"system_channel_flags"` // the SystemChannelFlag constants
 	RulesChannelID              string     `json:"rules_channel_id"`
 	PublicUpdatesChannelID      string     `json:"public_updates_channel_id"`
 	SafetyAlertsChannelID       string     `json:"safety_alerts_channel_id"`
@@ -38,13 +39,17 @@ type Guild struct {
 	PremiumSubscriptionCount    int        `json:"premium_subscription_count"`
 	PremiumProgressBarEnabled   bool       `json:"premium_progress_bar_enabled"`
 	PreferredLocale             Locale     `json:"preferred_locale"`
-	Locale                      Locale     `json:"locale"` // only on the partial guild of an interaction
-	NSFWLevel                   int        `json:"nsfw_level"`
+	Locale                      Locale     `json:"locale"`     // only on the partial guild of an interaction
+	NSFWLevel                   int        `json:"nsfw_level"` // 0 default, 1 explicit, 2 safe, 3 age-restricted
 	MaxMembers                  int        `json:"max_members"`
+	MaxPresences                int        `json:"max_presences"` // 0 except for the largest guilds
+	MaxVideoChannelUsers        int        `json:"max_video_channel_users"`
+	MaxStageVideoChannelUsers   int        `json:"max_stage_video_channel_users"`
 	ApproximateMemberCount      int        `json:"approximate_member_count"`
 	ApproximatePresenceCount    int        `json:"approximate_presence_count"`
 
 	IncidentsData *IncidentsData `json:"incidents_data"`
+	WelcomeScreen *WelcomeScreen `json:"welcome_screen"` // only on the guild of an Invite
 
 	// Owner and Permissions are about the bot, in Session.CurrentUserGuilds.
 	Owner       bool  `json:"owner"`
@@ -63,6 +68,66 @@ type Guild struct {
 	GuildScheduledEvents []*GuildScheduledEvent `json:"guild_scheduled_events"`
 	SoundboardSounds     []*SoundboardSound     `json:"soundboard_sounds"`
 }
+
+// Verification levels, for Guild.VerificationLevel: what a member needs before
+// they can send messages.
+const (
+	VerificationLevelNone     = 0
+	VerificationLevelLow      = 1 // a verified email address
+	VerificationLevelMedium   = 2 // and an account older than 5 minutes
+	VerificationLevelHigh     = 3 // and 10 minutes in the guild
+	VerificationLevelVeryHigh = 4 // a verified phone number
+)
+
+// System channel flags, for Guild.SystemChannelFlags: the notices the system
+// channel does not get.
+const (
+	SystemChannelFlagSuppressJoinNotifications                           = 1 << 0
+	SystemChannelFlagSuppressPremiumSubscriptions                        = 1 << 1
+	SystemChannelFlagSuppressGuildReminderNotifications                  = 1 << 2
+	SystemChannelFlagSuppressJoinNotificationReplies                     = 1 << 3
+	SystemChannelFlagSuppressRoleSubscriptionPurchaseNotifications       = 1 << 4
+	SystemChannelFlagSuppressRoleSubscriptionPurchaseNotificationReplies = 1 << 5
+)
+
+// Guild features, for Guild.Features. A bot can only change
+// GuildFeatureCommunity, GuildFeatureDiscoverable, GuildFeatureInvitesDisabled
+// and GuildFeatureRaidAlertsDisabled.
+const (
+	GuildFeatureAnimatedBanner                        = "ANIMATED_BANNER"
+	GuildFeatureAnimatedIcon                          = "ANIMATED_ICON"
+	GuildFeatureApplicationCommandPermissionsV2       = "APPLICATION_COMMAND_PERMISSIONS_V2" // uses the old permissions behavior
+	GuildFeatureAutoModeration                        = "AUTO_MODERATION"
+	GuildFeatureBanner                                = "BANNER"
+	GuildFeatureCommunity                             = "COMMUNITY"
+	GuildFeatureCreatorMonetizableProvisional         = "CREATOR_MONETIZABLE_PROVISIONAL"
+	GuildFeatureCreatorStorePage                      = "CREATOR_STORE_PAGE"
+	GuildFeatureDeveloperSupportServer                = "DEVELOPER_SUPPORT_SERVER"
+	GuildFeatureDiscoverable                          = "DISCOVERABLE"
+	GuildFeatureEnhancedRoleColors                    = "ENHANCED_ROLE_COLORS" // can use RoleColors.Secondary and Tertiary
+	GuildFeatureFeaturable                            = "FEATURABLE"
+	GuildFeatureGuestsEnabled                         = "GUESTS_ENABLED"
+	GuildFeatureGuildTags                             = "GUILD_TAGS"
+	GuildFeatureInviteSplash                          = "INVITE_SPLASH"
+	GuildFeatureInvitesDisabled                       = "INVITES_DISABLED"
+	GuildFeatureMemberVerificationGateEnabled         = "MEMBER_VERIFICATION_GATE_ENABLED"
+	GuildFeatureMoreSoundboard                        = "MORE_SOUNDBOARD"
+	GuildFeatureMoreStickers                          = "MORE_STICKERS"
+	GuildFeatureNews                                  = "NEWS"
+	GuildFeaturePartnered                             = "PARTNERED"
+	GuildFeaturePreviewEnabled                        = "PREVIEW_ENABLED"
+	GuildFeaturePruneRequiresAdmin                    = "PRUNE_REQUIRES_ADMIN" // pruning needs PermissionAdministrator
+	GuildFeatureRaidAlertsDisabled                    = "RAID_ALERTS_DISABLED"
+	GuildFeatureRoleIcons                             = "ROLE_ICONS"
+	GuildFeatureRoleSubscriptionsAvailableForPurchase = "ROLE_SUBSCRIPTIONS_AVAILABLE_FOR_PURCHASE"
+	GuildFeatureRoleSubscriptionsEnabled              = "ROLE_SUBSCRIPTIONS_ENABLED"
+	GuildFeatureSoundboard                            = "SOUNDBOARD"
+	GuildFeatureTicketedEventsEnabled                 = "TICKETED_EVENTS_ENABLED"
+	GuildFeatureVanityURL                             = "VANITY_URL"
+	GuildFeatureVerified                              = "VERIFIED"
+	GuildFeatureVIPRegions                            = "VIP_REGIONS"
+	GuildFeatureWelcomeScreenEnabled                  = "WELCOME_SCREEN_ENABLED"
+)
 
 // IncidentsData is the state of a guild's security actions.
 type IncidentsData struct {
@@ -207,7 +272,7 @@ type Integration struct {
 	Syncing           bool                `json:"syncing"`
 	RoleID            string              `json:"role_id"`
 	EnableEmoticons   bool                `json:"enable_emoticons"`
-	ExpireBehavior    int                 `json:"expire_behavior"`
+	ExpireBehavior    int                 `json:"expire_behavior"` // 0 removes the role, 1 kicks
 	ExpireGracePeriod int                 `json:"expire_grace_period"`
 	User              *User               `json:"user"`
 	Account           *IntegrationAccount `json:"account"`
@@ -341,6 +406,7 @@ const (
 	AuditLogChannelOverwriteCreate                  AuditLogEvent = 13
 	AuditLogChannelOverwriteUpdate                  AuditLogEvent = 14
 	AuditLogChannelOverwriteDelete                  AuditLogEvent = 15
+	AuditLogChannelPositionUpdate                   AuditLogEvent = 16
 	AuditLogMemberKick                              AuditLogEvent = 20
 	AuditLogMemberPrune                             AuditLogEvent = 21
 	AuditLogMemberBanAdd                            AuditLogEvent = 22
@@ -353,6 +419,7 @@ const (
 	AuditLogRoleCreate                              AuditLogEvent = 30
 	AuditLogRoleUpdate                              AuditLogEvent = 31
 	AuditLogRoleDelete                              AuditLogEvent = 32
+	AuditLogRolePositionUpdate                      AuditLogEvent = 33
 	AuditLogInviteCreate                            AuditLogEvent = 40
 	AuditLogInviteUpdate                            AuditLogEvent = 41
 	AuditLogInviteDelete                            AuditLogEvent = 42
@@ -391,6 +458,7 @@ const (
 	AuditLogAutoModerationBlockMessage              AuditLogEvent = 143
 	AuditLogAutoModerationFlagToChannel             AuditLogEvent = 144
 	AuditLogAutoModerationUserCommunicationDisabled AuditLogEvent = 145
+	AuditLogAutoModerationQuarantineUser            AuditLogEvent = 146
 	AuditLogCreatorMonetizationRequestCreated       AuditLogEvent = 150
 	AuditLogCreatorMonetizationTermsAccepted        AuditLogEvent = 151
 	AuditLogOnboardingPromptCreate                  AuditLogEvent = 163
@@ -400,6 +468,8 @@ const (
 	AuditLogOnboardingUpdate                        AuditLogEvent = 167
 	AuditLogHomeSettingsCreate                      AuditLogEvent = 190
 	AuditLogHomeSettingsUpdate                      AuditLogEvent = 191
+	AuditLogVoiceChannelStatusCreate                AuditLogEvent = 192 // a status was set; see AuditLogOptions.Status
+	AuditLogVoiceChannelStatusDelete                AuditLogEvent = 193
 )
 
 // AuditLog is a page of a guild's audit log, with the objects its entries
@@ -578,7 +648,60 @@ type GuildScheduledEvent struct {
 	Creator            *User                         `json:"creator"`
 	UserCount          int                           `json:"user_count"` // only when asked for
 	Image              string                        `json:"image"`
-	RecurrenceRule     json.RawMessage               `json:"recurrence_rule"`
+
+	// RecurrenceRule is how the event repeats, or nil.
+	RecurrenceRule *GuildScheduledEventRecurrenceRule `json:"recurrence_rule"`
+}
+
+// RecurrenceFrequency is how often a scheduled event repeats.
+type RecurrenceFrequency int
+
+const (
+	RecurrenceYearly  RecurrenceFrequency = 0
+	RecurrenceMonthly RecurrenceFrequency = 1
+	RecurrenceWeekly  RecurrenceFrequency = 2
+	RecurrenceDaily   RecurrenceFrequency = 3
+)
+
+// RecurrenceWeekday is a day of the week. It counts from Monday, unlike
+// time.Weekday.
+type RecurrenceWeekday int
+
+const (
+	RecurrenceMonday    RecurrenceWeekday = 0
+	RecurrenceTuesday   RecurrenceWeekday = 1
+	RecurrenceWednesday RecurrenceWeekday = 2
+	RecurrenceThursday  RecurrenceWeekday = 3
+	RecurrenceFriday    RecurrenceWeekday = 4
+	RecurrenceSaturday  RecurrenceWeekday = 5
+	RecurrenceSunday    RecurrenceWeekday = 6
+)
+
+// RecurrenceNWeekday is a day in one of the weeks of a month, such as the
+// fourth Wednesday.
+type RecurrenceNWeekday struct {
+	N   int               `json:"n"` // the week, from 1 to 5
+	Day RecurrenceWeekday `json:"day"`
+}
+
+// GuildScheduledEventRecurrenceRule is how a scheduled event repeats.
+// Discord only takes some rules: a daily event on the days of ByWeekday, such
+// as Monday to Friday; a weekly one on the single day of ByWeekday; a monthly
+// one on the single day of ByNWeekday; and a yearly one on the single date of
+// ByMonth and ByMonthDay. Interval is 1, or 2 for every other week.
+type GuildScheduledEventRecurrenceRule struct {
+	Start      time.Time            `json:"start"`
+	Frequency  RecurrenceFrequency  `json:"frequency"`
+	Interval   int                  `json:"interval"`
+	ByWeekday  []RecurrenceWeekday  `json:"by_weekday,omitempty"`
+	ByNWeekday []RecurrenceNWeekday `json:"by_n_weekday,omitempty"`
+	ByMonth    []time.Month         `json:"by_month,omitempty"`
+	ByMonthDay []int                `json:"by_month_day,omitempty"`
+
+	// The fields below are only received: an app cannot set them.
+	End       *time.Time `json:"end,omitempty"`
+	ByYearDay []int      `json:"by_year_day,omitempty"`
+	Count     *int       `json:"count,omitempty"`
 }
 
 // GuildScheduledEventMetadata holds the location of an external event.
@@ -601,7 +724,9 @@ type GuildScheduledEventParams struct {
 	EntityType         GuildScheduledEventEntityType `json:"entity_type,omitempty"`
 	Status             GuildScheduledEventStatus     `json:"status,omitempty"`
 	Image              string                        `json:"image,omitempty"` // a data URI; see ImageData
-	RecurrenceRule     json.RawMessage               `json:"recurrence_rule,omitempty"`
+
+	// RecurrenceRule makes the event repeat; Null stops it.
+	RecurrenceRule Optional[GuildScheduledEventRecurrenceRule] `json:"recurrence_rule,omitzero"`
 }
 
 // GuildScheduledEventUser is a user who is interested in a scheduled event.
@@ -652,6 +777,7 @@ type ClientStatus struct {
 	Desktop Status `json:"desktop"`
 	Mobile  Status `json:"mobile"`
 	Web     Status `json:"web"`
+	VR      Status `json:"vr"`
 }
 
 // StatusOffline is the status of a user who is not connected. A bot sets

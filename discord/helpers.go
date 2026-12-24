@@ -196,6 +196,9 @@ const (
 	TimestampShortDateTime TimestampStyle = "f" // 20 April 2021 16:20, the default
 	TimestampLongDateTime  TimestampStyle = "F" // Tuesday, 20 April 2021 16:20
 	TimestampRelative      TimestampStyle = "R" // 2 months ago
+
+	TimestampShortDateShortTime TimestampStyle = "s" // 20/04/2021, 16:20
+	TimestampShortDateLongTime  TimestampStyle = "S" // 20/04/2021, 16:20:30
 )
 
 // Timestamp returns the text that shows t in a message, in each reader's own

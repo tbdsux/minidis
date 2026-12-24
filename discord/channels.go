@@ -20,9 +20,10 @@ type Channel struct {
 	RateLimitPerUser     int                    `json:"rate_limit_per_user"` // slowmode, in seconds
 	Flags                ChannelFlags           `json:"flags"`
 
-	// Permissions are those of the user who triggered an interaction, on the
-	// channels resolved for it.
-	Permissions int64 `json:"permissions,string"`
+	// Permissions are those of the user who triggered an interaction, and
+	// AppPermissions the bot's, on the channels resolved for it.
+	Permissions    int64 `json:"permissions,string"`
+	AppPermissions int64 `json:"app_permissions,string"`
 
 	// Voice and stage channels.
 	Bitrate          int              `json:"bitrate"`
@@ -134,13 +135,15 @@ type ThreadMetadata struct {
 }
 
 // ThreadMember is a user's membership of a thread. ID and UserID are absent
-// from the one inside a Channel, and Member is only set when asked for.
+// from the one inside a Channel, and Member is only set when asked for and,
+// with Presence, in the THREAD_MEMBERS_UPDATE event.
 type ThreadMember struct {
 	ID            string    `json:"id"` // of the thread
 	UserID        string    `json:"user_id"`
 	JoinTimestamp time.Time `json:"join_timestamp"`
 	Flags         int       `json:"flags"`
 	Member        *Member   `json:"member"`
+	Presence      *Presence `json:"presence"`
 }
 
 // ForumTag is a tag that can be applied to the threads of a forum or media
@@ -277,6 +280,8 @@ type Invite struct {
 	ApproximateMemberCount   int                  `json:"approximate_member_count"`
 	ExpiresAt                *time.Time           `json:"expires_at"`
 	GuildScheduledEvent      *GuildScheduledEvent `json:"guild_scheduled_event"`
+	Flags                    int                  `json:"flags"`
+	Roles                    []*Role              `json:"roles"` // partial; given to those who accept the invite
 
 	Uses      int       `json:"uses"`
 	MaxUses   int       `json:"max_uses"`
@@ -284,6 +289,10 @@ type Invite struct {
 	Temporary bool      `json:"temporary"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+// InviteFlagIsGuest is set in Invite.Flags for an invite to a voice channel
+// that does not make its user a member of the guild.
+const InviteFlagIsGuest = 1 << 0
 
 // InviteParams is the body of a Create Channel Invite request.
 type InviteParams struct {
