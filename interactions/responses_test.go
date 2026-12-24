@@ -438,9 +438,23 @@ func TestResponseDetails(t *testing.T) {
 	}
 
 	described := &discord.MessageAttachment{ID: "0", Description: "alt text"}
-	kept := MessageEdit{Files: []*discord.File{{Name: "a.png"}}, Attachments: []*discord.MessageAttachment{described}}.attachments()
-	if len(kept) != 1 || kept[0] != described {
+	files := []*discord.File{{Name: "a.png"}, {Name: "b.png"}}
+	kept := *MessageEdit{Files: files, Attachments: []*discord.MessageAttachment{described}}.webhookEdit().Attachments
+	if len(kept) != 2 || kept[0] != described || kept[1].ID != "1" || kept[1].Filename != "b.png" {
 		t.Errorf("attachments = %+v", kept)
+	}
+
+	// The same for a new message, which lists none unless one is described.
+	msg := Message{Files: files, Attachments: []*discord.MessageAttachment{described}}
+	for name, got := range map[string][]*discord.MessageAttachment{
+		"reply": *msg.responseData().Attachments, "followup": msg.webhookParams().Attachments, "channel message": msg.MessageSend().Attachments,
+	} {
+		if len(got) != 2 || got[0] != described || got[1].ID != "1" {
+			t.Errorf("attachments of a %s = %+v", name, got)
+		}
+	}
+	if plain := (Message{Files: files}); plain.responseData().Attachments != nil || plain.MessageSend().Attachments != nil {
+		t.Error("a message without described files lists its attachments")
 	}
 }
 
