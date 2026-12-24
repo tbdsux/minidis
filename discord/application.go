@@ -140,6 +140,10 @@ type EntitlementsQuery struct {
 	Limit          int // up to 100, the default
 	GuildID        string
 	ExcludeEnded   bool
+	IncludeDeleted bool // Discord leaves deleted ones out otherwise
+
+	// Deprecated: Discord leaves deleted entitlements out by default, so this
+	// does nothing. Set IncludeDeleted to get them.
 	ExcludeDeleted bool
 }
 

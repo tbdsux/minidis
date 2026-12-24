@@ -479,11 +479,13 @@ func (s *Session) SKUs(ctx context.Context, appID string) ([]*discord.SKU, error
 
 // Entitlements lists entitlements to the SKUs of an app.
 func (s *Session) Entitlements(ctx context.Context, appID string, q discord.EntitlementsQuery) ([]*discord.Entitlement, error) {
-	path := new(query).str("user_id", q.UserID).str("sku_ids", joinIDs(q.SKUIDs)).
+	params := new(query).str("user_id", q.UserID).str("sku_ids", joinIDs(q.SKUIDs)).
 		str("before", q.Before).str("after", q.After).num("limit", q.Limit).str("guild_id", q.GuildID).
-		flag("exclude_ended", q.ExcludeEnded).flag("exclude_deleted", q.ExcludeDeleted).
-		on(appPath(appID) + "/entitlements")
-	return fetch[[]*discord.Entitlement](ctx, s, path)
+		flag("exclude_ended", q.ExcludeEnded)
+	if q.IncludeDeleted {
+		params.str("exclude_deleted", "false")
+	}
+	return fetch[[]*discord.Entitlement](ctx, s, params.on(appPath(appID)+"/entitlements"))
 }
 
 // Entitlement fetches an entitlement.

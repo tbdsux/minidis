@@ -313,6 +313,10 @@ func TestAPIEndpoints(t *testing.T) {
 			_, err := s.Entitlements(ctx, "A", discord.EntitlementsQuery{UserID: "U", SKUIDs: []string{"1", "2"}, ExcludeEnded: true})
 			return err
 		}},
+		{"GET /applications/A/entitlements?exclude_deleted=false", func(s *Session) error {
+			_, err := s.Entitlements(ctx, "A", discord.EntitlementsQuery{IncludeDeleted: true})
+			return err
+		}},
 		{"GET /applications/A/entitlements/E", func(s *Session) error { _, err := s.Entitlement(ctx, "A", "E"); return err }},
 		{"POST /applications/A/entitlements/E/consume", func(s *Session) error { return s.EntitlementConsume(ctx, "A", "E") }},
 		{"POST /applications/A/entitlements", func(s *Session) error {
