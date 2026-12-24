@@ -8,6 +8,8 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +56,14 @@ func TestAPIEndpoints(t *testing.T) {
 		{"POST /channels/C/polls/M/expire", func(s *Session) error { _, err := s.PollExpire(ctx, "C", "M"); return err }},
 
 		// Invites.
+		{"GET /invites/code?guild_scheduled_event_id=E&with_counts=true", func(s *Session) error { _, err := s.InviteWithEvent(ctx, "code", "E"); return err }},
+		{"GET /invites/code/target-users", func(s *Session) error { _, err := s.InviteTargetUsers(ctx, "code"); return err }},
+		{"PUT /invites/code/target-users", func(s *Session) error { return s.InviteTargetUsersSet(ctx, "code", []string{"1"}) }},
+		{"GET /invites/code/target-users/job-status", func(s *Session) error { _, err := s.InviteTargetUsersJob(ctx, "code"); return err }},
+		{"PUT /invites/code/target-users/U", func(s *Session) error { return s.InviteTargetUserAdd(ctx, "code", "U") }},
+		{"DELETE /invites/code/target-users/U", func(s *Session) error { return s.InviteTargetUserRemove(ctx, "code", "U") }},
+		{"POST /invites/code/target-users/bulk-add", func(s *Session) error { return s.InviteTargetUsersAdd(ctx, "code", []string{"1"}) }},
+		{"POST /invites/code/target-users/bulk-delete", func(s *Session) error { return s.InviteTargetUsersRemove(ctx, "code", []string{"1"}) }},
 		{"GET /channels/C/invites", func(s *Session) error { _, err := s.ChannelInvites(ctx, "C"); return err }},
 		{"POST /channels/C/invites", func(s *Session) error { _, err := s.ChannelInviteCreate(ctx, "C", nil); return err }},
 		{"GET /invites/code?with_counts=true", func(s *Session) error { _, err := s.Invite(ctx, "code"); return err }},
@@ -408,6 +418,65 @@ func TestChannelParamsLeavesUnsetFieldsOut(t *testing.T) {
 	})
 	if len(body) != 3 || body["type"] != float64(1) || body["allow"] != "2048" || body["deny"] != "0" {
 		t.Errorf("overwrite body = %v", body)
+	}
+}
+
+func TestInviteTargetUsers(t *testing.T) {
+	ctx := context.Background()
+
+	for _, reply := range []string{"user_id\n111\n222\n", "user_id\r\n111\r\n222"} {
+		s := newRESTSession(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, reply) })
+		if ids, err := s.InviteTargetUsers(ctx, "code"); err != nil || !slices.Equal(ids, []string{"111", "222"}) {
+			t.Errorf("target users of %q = %q, %v", reply, ids, err)
+		}
+	}
+
+	// Up to 1000 users go in the JSON, and more in a file.
+	body := captureBody(t, `{"code":"c"}`, func(s *Session) error {
+		_, err := s.ChannelInviteCreate(ctx, "C", &discord.InviteParams{TargetUserIDs: []string{"1", "2"}, RoleIDs: []string{"R"}})
+		return err
+	})
+	if len(body) != 2 || len(body["target_user_ids"].([]any)) != 2 || body["role_ids"].([]any)[0] != "R" {
+		t.Errorf("body = %v", body)
+	}
+
+	ids := make([]string, maxTargetUserIDs+1)
+	for i := range ids {
+		ids[i] = strconv.Itoa(i)
+	}
+	var form map[string]string
+	s := newRESTSession(t, func(w http.ResponseWriter, r *http.Request) {
+		_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		form = map[string]string{}
+		reader := multipart.NewReader(r.Body, params["boundary"])
+		for {
+			part, err := reader.NextPart()
+			if err != nil {
+				break
+			}
+			data, _ := io.ReadAll(part)
+			form[part.FormName()] = string(data)
+		}
+		io.WriteString(w, `{"code":"c"}`)
+	})
+
+	params := &discord.InviteParams{MaxUses: discord.Int(1), TargetUserIDs: ids}
+	invite, err := s.ChannelInviteCreate(ctx, "C", params)
+	if err != nil || invite.Code != "c" {
+		t.Fatalf("invite = %+v, %v", invite, err)
+	}
+	if len(form) != 2 || form["payload_json"] != `{"max_uses":1}` || form["target_users_file"] != strings.Join(ids, "\n") {
+		t.Errorf("form = %v", form)
+	}
+	if len(params.TargetUserIDs) != len(ids) {
+		t.Error("the caller's params were changed")
+	}
+
+	if err := s.InviteTargetUsersSet(ctx, "c", []string{"1", "2"}); err != nil || len(form) != 1 || form["target_users_file"] != "1\n2" {
+		t.Errorf("form = %v, %v", form, err)
 	}
 }
 

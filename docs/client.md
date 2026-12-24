@@ -32,6 +32,7 @@ Every method takes a `context.Context` first. They cover:
 
 - messages, reactions, pins, polls and crossposting;
 - channels, permission overwrites, computed permissions, voice channel statuses, invites, typing and followed announcement channels;
+- invites, with the roles they give and the only users they are for;
 - threads and forum posts, their members and the archived ones;
 - guilds, members (nicknames, roles, timeouts, moving between voice channels), roles, bans, pruning, the audit log, integrations, the widget, the welcome screen, onboarding and templates;
 - webhooks and the messages they send;

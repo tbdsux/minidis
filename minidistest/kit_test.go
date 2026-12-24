@@ -171,3 +171,16 @@ func TestEventsAndMessagesRecordRequests(t *testing.T) {
 		t.Errorf("event error = %v", eventErr)
 	}
 }
+
+func TestFormWithoutJSON(t *testing.T) {
+	s := client.New("Bot token")
+	kit := minidistest.New(t, s)
+
+	if err := s.InviteTargetUsersSet(t.Context(), "code", []string{"1"}); err != nil {
+		t.Fatal(err)
+	}
+	r := kit.Requests()[0]
+	if r.Method != http.MethodPut || r.Path != "/invites/code/target-users" || r.Body != nil {
+		t.Errorf("request = %+v", r)
+	}
+}

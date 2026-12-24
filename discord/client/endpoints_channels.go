@@ -200,7 +200,33 @@ func (s *Session) ChannelInviteCreate(ctx context.Context, channelID string, par
 	if params == nil {
 		params = &discord.InviteParams{}
 	}
-	return call[*discord.Invite](ctx, s, http.MethodPost, channelPath(channelID)+"/invites", params)
+
+	path := channelPath(channelID) + "/invites"
+	if len(params.TargetUserIDs) <= maxTargetUserIDs {
+		return call[*discord.Invite](ctx, s, http.MethodPost, path, params)
+	}
+
+	body := *params
+	body.TargetUserIDs = nil // sent as a file
+	out := &discord.Invite{}
+	if err := s.sendTargetUsers(ctx, http.MethodPost, path, body, params.TargetUserIDs, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// maxTargetUserIDs is how many users an invite can be made for without a file.
+const maxTargetUserIDs = 1000
+
+// sendTargetUsers sends userIDs as the CSV file Discord takes them in, along
+// with body unless it is nil.
+func (s *Session) sendTargetUsers(ctx context.Context, method, path string, body any, userIDs []string, out any) error {
+	file := &discord.File{Name: "target_users.csv", ContentType: "text/csv", Reader: strings.NewReader(strings.Join(userIDs, "\n"))}
+	payload, contentType, err := encodeForm(body, []*discord.File{file}, func(int) string { return "target_users_file" })
+	if err != nil {
+		return err
+	}
+	return s.send(ctx, method, path, contentType, payload, out)
 }
 
 // Invite fetches an invite by its code, with the approximate member counts
@@ -209,9 +235,73 @@ func (s *Session) Invite(ctx context.Context, code string) (*discord.Invite, err
 	return fetch[*discord.Invite](ctx, s, "/invites/"+esc(code)+"?with_counts=true")
 }
 
+// InviteWithEvent is Invite with a scheduled event of the guild, in
+// GuildScheduledEvent.
+func (s *Session) InviteWithEvent(ctx context.Context, code, eventID string) (*discord.Invite, error) {
+	path := new(query).flag("with_counts", true).str("guild_scheduled_event_id", eventID).on("/invites/" + esc(code))
+	return fetch[*discord.Invite](ctx, s, path)
+}
+
 // InviteDelete revokes an invite.
 func (s *Session) InviteDelete(ctx context.Context, code string) (*discord.Invite, error) {
 	return call[*discord.Invite](ctx, s, http.MethodDelete, "/invites/"+esc(code), nil)
+}
+
+func targetUsersPath(code string) string { return "/invites/" + esc(code) + "/target-users" }
+
+// InviteTargetUsers lists the IDs of the only users who can see and accept an
+// invite. It and InviteTargetUsersJob need the bot to have made the invite, or
+// the Manage Guild or View Audit Log permission; the methods that change the
+// users need one of the first two.
+func (s *Session) InviteTargetUsers(ctx context.Context, code string) ([]string, error) {
+	var csv rawBody
+	if err := s.Request(ctx, http.MethodGet, targetUsersPath(code), nil, &csv); err != nil {
+		return nil, err
+	}
+
+	// One column of IDs under the header user_id.
+	ids := strings.Fields(string(csv))
+	if len(ids) > 0 && ids[0] == "user_id" {
+		ids = ids[1:]
+	}
+	return ids, nil
+}
+
+// InviteTargetUsersSet replaces the users who can see and accept an invite.
+// Discord does it in the background; see InviteTargetUsersJob.
+func (s *Session) InviteTargetUsersSet(ctx context.Context, code string, userIDs []string) error {
+	return s.sendTargetUsers(ctx, http.MethodPut, targetUsersPath(code), nil, userIDs, nil)
+}
+
+// InviteTargetUsersJob reports on the last InviteTargetUsersSet of an invite,
+// or on its creation with more than 1000 TargetUserIDs.
+func (s *Session) InviteTargetUsersJob(ctx context.Context, code string) (*discord.InviteTargetUsersJob, error) {
+	return fetch[*discord.InviteTargetUsersJob](ctx, s, targetUsersPath(code)+"/job-status")
+}
+
+// InviteTargetUserAdd lets one more user see and accept an invite.
+func (s *Session) InviteTargetUserAdd(ctx context.Context, code, userID string) error {
+	return s.Request(ctx, http.MethodPut, targetUsersPath(code)+"/"+esc(userID), nil, nil)
+}
+
+// InviteTargetUserRemove stops one user from seeing and accepting an invite.
+func (s *Session) InviteTargetUserRemove(ctx context.Context, code, userID string) error {
+	return s.Request(ctx, http.MethodDelete, targetUsersPath(code)+"/"+esc(userID), nil, nil)
+}
+
+type userIDsBody struct {
+	UserIDs []string `json:"user_ids"`
+}
+
+// InviteTargetUsersAdd lets up to 1000 more users see and accept an invite.
+func (s *Session) InviteTargetUsersAdd(ctx context.Context, code string, userIDs []string) error {
+	return s.Request(ctx, http.MethodPost, targetUsersPath(code)+"/bulk-add", userIDsBody{userIDs}, nil)
+}
+
+// InviteTargetUsersRemove stops up to 1000 users from seeing and accepting an
+// invite.
+func (s *Session) InviteTargetUsersRemove(ctx context.Context, code string, userIDs []string) error {
+	return s.Request(ctx, http.MethodPost, targetUsersPath(code)+"/bulk-delete", userIDsBody{userIDs}, nil)
 }
 
 // MessageThreadStart starts a thread from a message. The thread gets the ID

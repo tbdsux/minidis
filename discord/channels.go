@@ -303,6 +303,35 @@ type InviteParams struct {
 	TargetType          InviteTargetType `json:"target_type,omitempty"`
 	TargetUserID        string           `json:"target_user_id,omitempty"`
 	TargetApplicationID string           `json:"target_application_id,omitempty"`
+
+	// RoleIDs are roles given to those who accept the invite, which needs the
+	// Manage Roles permission.
+	RoleIDs []string `json:"role_ids,omitempty"`
+
+	// TargetUserIDs are the only users who can see and accept the invite.
+	// Discord takes in more than 1000 of them in the background; see
+	// Session.InviteTargetUsersJob.
+	TargetUserIDs []string `json:"target_user_ids,omitempty"`
+}
+
+// InviteTargetUsersStatus is how far along an InviteTargetUsersJob is.
+type InviteTargetUsersStatus int
+
+const (
+	InviteTargetUsersUnspecified InviteTargetUsersStatus = 0
+	InviteTargetUsersProcessing  InviteTargetUsersStatus = 1
+	InviteTargetUsersCompleted   InviteTargetUsersStatus = 2
+	InviteTargetUsersFailed      InviteTargetUsersStatus = 3 // see InviteTargetUsersJob.ErrorMessage
+)
+
+// InviteTargetUsersJob is Discord taking in the users an invite is for.
+type InviteTargetUsersJob struct {
+	Status         InviteTargetUsersStatus `json:"status"`
+	TotalUsers     int                     `json:"total_users"`
+	ProcessedUsers int                     `json:"processed_users"`
+	CreatedAt      *time.Time              `json:"created_at"`
+	CompletedAt    *time.Time              `json:"completed_at"`
+	ErrorMessage   string                  `json:"error_message"`
 }
 
 // StickerType is where a sticker comes from.
