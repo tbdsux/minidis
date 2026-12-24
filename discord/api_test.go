@@ -55,7 +55,7 @@ func TestMentionsAndURLs(t *testing.T) {
 	if u.Mention() != "<@175928847299117063>" || u.DisplayName() != "name" {
 		t.Errorf("user = %s %s", u.Mention(), u.DisplayName())
 	}
-	if got := u.AvatarURL(64); got != CDN+"/avatars/175928847299117063/a_hash.gif?size=64" {
+	if got := u.AvatarURL(64); got != CDN+"/avatars/175928847299117063/a_hash.webp?animated=true&size=64" {
 		t.Errorf("animated avatar = %s", got)
 	}
 
@@ -74,7 +74,7 @@ func TestMentionsAndURLs(t *testing.T) {
 	}
 
 	custom := &Emoji{ID: "1", Name: "wave", Animated: true}
-	if custom.APIName() != "wave:1" || custom.MessageFormat() != "<a:wave:1>" || custom.URL(0) != CDN+"/emojis/1.gif" {
+	if custom.APIName() != "wave:1" || custom.MessageFormat() != "<a:wave:1>" || custom.URL(0) != CDN+"/emojis/1.webp?animated=true" {
 		t.Errorf("emoji = %s %s %s", custom.APIName(), custom.MessageFormat(), custom.URL(0))
 	}
 	if unicode := (&Emoji{Name: "👍"}); unicode.APIName() != "👍" || unicode.MessageFormat() != "👍" || unicode.URL(0) != "" {
@@ -92,6 +92,43 @@ func TestMentionsAndURLs(t *testing.T) {
 	}
 	if got := ImageData("image/png", []byte("hi")); got != "data:image/png;base64,aGk=" {
 		t.Errorf("image data = %s", got)
+	}
+}
+
+func TestImageURLs(t *testing.T) {
+	u := &User{ID: "u", Banner: "ub"}
+	guild := &Guild{ID: "g", Splash: "s", DiscoverySplash: "d"}
+	app := &Application{ID: "a", Icon: "i", CoverImage: "c"}
+	for want, got := range map[string]string{
+		"/guilds/g/users/u/banners/a_mb.webp?animated=true": (&Member{User: u, Banner: "a_mb"}).BannerURL("g", 0),
+		"/banners/u/ub.png":                                   (&Member{User: u}).BannerURL("g", 0),
+		"/avatar-decoration-presets/a_deco.png?size=64":       (&AvatarDecoration{Asset: "a_deco"}).URL(64), // an animated PNG
+		"/guild-tag-badges/g/b.png":                           (&UserPrimaryGuild{GuildID: "g", Badge: "b"}).BadgeURL(0),
+		"/role-icons/r/i.png":                                 (&Role{ID: "r", Icon: "i"}).IconURL(0),
+		"/splashes/g/s.png":                                   guild.SplashURL(0),
+		"/discovery-splashes/g/d.png":                         guild.DiscoverySplashURL(0),
+		"/guild-events/e/i.png":                               (&GuildScheduledEvent{ID: "e", Image: "i"}).ImageURL(0),
+		"/app-icons/a/i.png":                                  app.IconURL(0),
+		"/app-icons/a/c.png":                                  app.CoverImageURL(0),
+		"/team-icons/t/i.png":                                 (&Team{ID: "t", Icon: "i"}).IconURL(0),
+		"/stickers/1.png":                                     (&Sticker{ID: "1", FormatType: StickerFormatAPNG}).URL(),
+		"/stickers/2.json":                                    (&StickerItem{ID: "2", FormatType: StickerFormatLottie}).URL(),
+		"/app-assets/710982414301790216/store/b.png?size=128": (&StickerPack{BannerAssetID: "b"}).BannerURL(128),
+		"/soundboard-sounds/1":                                (&SoundboardSound{SoundID: "1"}).URL(),
+	} {
+		if got != CDN+want {
+			t.Errorf("got %s, want %s", got, CDN+want)
+		}
+	}
+
+	if got := (&Sticker{ID: "3", FormatType: StickerFormatGIF}).URL(); got != "https://media.discordapp.net/stickers/3.gif" {
+		t.Errorf("GIF sticker = %s", got)
+	}
+	if got := GuildWidgetImageURL("g", "banner2"); got != "https://discord.com/api/guilds/g/widget.png?style=banner2" {
+		t.Errorf("widget = %s", got)
+	}
+	if (&Role{ID: "r"}).IconURL(64) != "" || (&Guild{ID: "g"}).SplashURL(0) != "" || (&Member{}).BannerURL("g", 0) != "" {
+		t.Error("an image that is not set has a URL")
 	}
 }
 

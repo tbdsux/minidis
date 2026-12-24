@@ -30,22 +30,31 @@ func ImageData(contentType string, data []byte) string {
 	return "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
-// cdnURL builds the URL of an image. An animated one, whose hash starts with
-// "a_", is served as a GIF and the others as PNG. A size of 0 leaves it to
-// Discord; otherwise it is a power of two from 16 to 4096.
+// cdnURL builds the URL of an image that can be animated, which one whose
+// hash starts with "a_" is.
 func cdnURL(path, hash string, size int) string {
-	if hash == "" {
+	return imageURL(path, hash, strings.HasPrefix(hash, "a_"), size)
+}
+
+// imageURL builds the URL of an image: an animated one as WebP, as Discord
+// cannot turn those uploaded as WebP or AVIF into a proper GIF, and the others
+// as PNG. A size of 0 leaves it to Discord; otherwise it is a power of two from
+// 16 to 4096.
+func imageURL(path, name string, animated bool, size int) string {
+	if name == "" {
 		return ""
 	}
 
-	ext := ".png"
-	if strings.HasPrefix(hash, "a_") {
-		ext = ".gif"
+	u := CDN + "/" + path + "/" + name
+	sep := "?"
+	if animated {
+		u += ".webp?animated=true"
+		sep = "&"
+	} else {
+		u += ".png"
 	}
-
-	u := CDN + "/" + path + "/" + hash + ext
 	if size > 0 {
-		u += "?size=" + strconv.Itoa(size)
+		u += sep + "size=" + strconv.Itoa(size)
 	}
 	return u
 }
@@ -116,6 +125,28 @@ func (m *Member) AvatarURL(guildID string, size int) string {
 	return m.User.AvatarURL(size)
 }
 
+// BannerURL returns the URL of the banner the member is shown with in the
+// guild: the one set for that guild, or else the user's, or "" without one.
+func (m *Member) BannerURL(guildID string, size int) string {
+	if m.User == nil {
+		return ""
+	}
+	if m.Banner != "" {
+		return cdnURL("guilds/"+guildID+"/users/"+m.User.ID+"/banners", m.Banner, size)
+	}
+	return m.User.BannerURL(size)
+}
+
+// URL returns the URL of the decoration's image, an animated PNG.
+func (d *AvatarDecoration) URL(size int) string {
+	return imageURL("avatar-decoration-presets", d.Asset, false, size)
+}
+
+// BadgeURL returns the URL of the badge of the guild's tag, or "" without one.
+func (g *UserPrimaryGuild) BadgeURL(size int) string {
+	return imageURL("guild-tag-badges/"+g.GuildID, g.Badge, false, size)
+}
+
 // TimedOut reports whether the member is timed out at the moment.
 func (m *Member) TimedOut() bool {
 	return m.TimeoutEnds != nil && m.TimeoutEnds.After(time.Now())
@@ -123,6 +154,11 @@ func (m *Member) TimedOut() bool {
 
 // Mention returns the text that mentions the role in a message.
 func (r *Role) Mention() string { return "<@&" + r.ID + ">" }
+
+// IconURL returns the URL of the role's icon, or "" without one.
+func (r *Role) IconURL(size int) string {
+	return imageURL("role-icons/"+r.ID, r.Icon, false, size)
+}
 
 // Mention returns the text that links to the channel in a message.
 func (c *Channel) Mention() string { return "<#" + c.ID + ">" }
@@ -137,6 +173,74 @@ func (g *Guild) IconURL(size int) string {
 func (g *Guild) BannerURL(size int) string {
 	return cdnURL("banners/"+g.ID, g.Banner, size)
 }
+
+// SplashURL returns the URL of the background of the guild's invites, or ""
+// without one.
+func (g *Guild) SplashURL(size int) string {
+	return imageURL("splashes/"+g.ID, g.Splash, false, size)
+}
+
+// DiscoverySplashURL returns the URL of the guild's image in Server Discovery,
+// or "" without one.
+func (g *Guild) DiscoverySplashURL(size int) string {
+	return imageURL("discovery-splashes/"+g.ID, g.DiscoverySplash, false, size)
+}
+
+// GuildWidgetImageURL returns the URL of an image that invites to a guild with
+// its widget enabled. style is "shield", the default, or "banner1" to
+// "banner4".
+func GuildWidgetImageURL(guildID, style string) string {
+	u := "https://discord.com/api/guilds/" + guildID + "/widget.png"
+	if style != "" {
+		u += "?style=" + style
+	}
+	return u
+}
+
+// ImageURL returns the URL of the event's cover image, or "" without one.
+func (e *GuildScheduledEvent) ImageURL(size int) string {
+	return imageURL("guild-events/"+e.ID, e.Image, false, size)
+}
+
+// IconURL returns the URL of the app's icon, or "" without one.
+func (a *Application) IconURL(size int) string {
+	return imageURL("app-icons/"+a.ID, a.Icon, false, size)
+}
+
+// CoverImageURL returns the URL of the app's cover image, or "" without one.
+func (a *Application) CoverImageURL(size int) string {
+	return imageURL("app-icons/"+a.ID, a.CoverImage, false, size)
+}
+
+// IconURL returns the URL of the team's icon, or "" without one.
+func (t *Team) IconURL(size int) string {
+	return imageURL("team-icons/"+t.ID, t.Icon, false, size)
+}
+
+// URL returns the URL of the sticker: a PNG, which can be animated, a GIF, or
+// JSON for a Lottie one.
+func (s *Sticker) URL() string { return stickerURL(s.ID, s.FormatType) }
+
+// URL returns the URL of the sticker; see Sticker.URL.
+func (s *StickerItem) URL() string { return stickerURL(s.ID, s.FormatType) }
+
+func stickerURL(id string, format StickerFormat) string {
+	switch format {
+	case StickerFormatLottie:
+		return CDN + "/stickers/" + id + ".json"
+	case StickerFormatGIF:
+		return "https://media.discordapp.net/stickers/" + id + ".gif" // not on the CDN
+	}
+	return CDN + "/stickers/" + id + ".png"
+}
+
+// BannerURL returns the URL of the pack's banner, or "" without one.
+func (p *StickerPack) BannerURL(size int) string {
+	return imageURL("app-assets/710982414301790216/store", p.BannerAssetID, false, size)
+}
+
+// URL returns the URL of the sound, an MP3 or Ogg file.
+func (s *SoundboardSound) URL() string { return CDN + "/soundboard-sounds/" + s.SoundID }
 
 // APIName returns the emoji in the form the reaction endpoints take: the
 // emoji itself for a Unicode one, and "name:id" for a custom one.
@@ -160,20 +264,7 @@ func (e *Emoji) MessageFormat() string {
 
 // URL returns the URL of a custom emoji's image, or "" for a Unicode emoji.
 func (e *Emoji) URL(size int) string {
-	if e.ID == "" {
-		return ""
-	}
-
-	ext := ".png"
-	if e.Animated {
-		ext = ".gif"
-	}
-
-	u := CDN + "/emojis/" + e.ID + ext
-	if size > 0 {
-		u += "?size=" + strconv.Itoa(size)
-	}
-	return u
+	return imageURL("emojis", e.ID, e.Animated, size)
 }
 
 // URL returns the link that opens the message in Discord.

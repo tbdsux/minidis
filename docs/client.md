@@ -228,6 +228,6 @@ s.Logger = slog.New(slog.DiscardHandler)
 
 ## Helpers
 
-`discord` has the small things a bot keeps needing: `User.Mention`, `User.AvatarURL`, `Member.DisplayName`, `Emoji.MessageFormat`, `Message.URL`, `discord.Timestamp`, `discord.SnowflakeTime`, `discord.ImageData` for uploading avatars and emojis, and `discord.MemberPermissions` to compute what a member may do in a channel.
+`discord` has the small things a bot keeps needing: `User.Mention`, `User.AvatarURL` and the URLs of other images, `Member.DisplayName`, `Emoji.MessageFormat`, `Message.URL`, `discord.Timestamp`, `discord.SnowflakeTime`, `discord.ImageData` for uploading avatars and emojis, and `discord.MemberPermissions` to compute what a member may do in a channel.
 
 Next: [State cache](./state.md).
