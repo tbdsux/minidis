@@ -229,3 +229,28 @@ func TestFetchedMembersAreKept(t *testing.T) {
 		t.Errorf("a member who left was kept: %+v", m)
 	}
 }
+
+// Discord hides the overwrites of a channel the bot cannot view, so the state
+// cannot tell what others may do there.
+func TestPermissionsInAnObfuscatedChannel(t *testing.T) {
+	d := &restDiscord{}
+	s := d.session(t)
+	s.State = readyState(t, StateOptions{Members: true})
+	apply(t, s.State, "GUILD_CREATE", guildCreate())
+	apply(t, s.State, "CHANNEL_UPDATE", obj{"id": "c1", "guild_id": "g1", "name": "___hidden___", "type": 0, "flags": 1 << 17,
+		"permission_overwrites": []obj{{"id": "g1", "type": 0, "allow": "0", "deny": "1024"}}})
+
+	if perms, ok := s.State.Permissions("c1", "42"); !ok || perms != 0 {
+		t.Errorf("the bot's permissions = %d, %t; want none", perms, ok)
+	}
+	if perms, ok := s.State.Permissions("c1", "7"); ok {
+		t.Errorf("another member's permissions = %d, want them unknown", perms)
+	}
+
+	if _, err := s.ChannelMemberPermissionsCached(t.Context(), "c1", "7"); err == nil {
+		t.Error("made up the permissions of another member")
+	}
+	if got := d.seen(); !slices.Equal(got, []string{"/channels/c1/permissions/member/7"}) {
+		t.Errorf("requests = %v", got)
+	}
+}
