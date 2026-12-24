@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +50,25 @@ func (q *query) flag(name string, value bool) *query {
 	return q
 }
 
+// opt adds a boolean that means something when it is false too.
+func (q *query) opt(name string, value *bool) *query {
+	if value != nil {
+		q.str(name, strconv.FormatBool(*value))
+	}
+	return q
+}
+
+// list adds the parameter once for each value.
+func (q *query) list(name string, values []string) *query {
+	if len(values) > 0 {
+		if q.v == nil {
+			q.v = url.Values{}
+		}
+		q.v[name] = values
+	}
+	return q
+}
+
 // on appends the query to path.
 func (q *query) on(path string) string {
 	if len(q.v) == 0 {
@@ -82,6 +102,54 @@ func (s *Session) ChannelMessagesQuery(ctx context.Context, channelID string, q 
 	path := new(query).num("limit", q.Limit).str("before", q.Before).str("after", q.After).str("around", q.Around).
 		on(channelPath(channelID) + "/messages")
 	return fetch[[]*discord.Message](ctx, s, path)
+}
+
+// SearchNotReadyError is returned by GuildMessagesSearch while Discord has
+// yet to index the messages of the guild, which searching it starts.
+type SearchNotReadyError struct {
+	// RetryAfter is how long to wait before searching again. If it is 0, wait a
+	// little anyway.
+	RetryAfter time.Duration
+}
+
+func (e *SearchNotReadyError) Error() string {
+	return fmt.Sprintf("discord: the messages of the guild are not indexed for searching yet; retry after %s", e.RetryAfter)
+}
+
+// GuildMessagesSearch finds messages in the channels of a guild that the bot
+// can read, newest first unless q says otherwise. It needs the Read Message
+// History permission and the privileged Message Content intent, enabled in the
+// developer portal. The first search of a guild can fail with a
+// *SearchNotReadyError.
+func (s *Session) GuildMessagesSearch(ctx context.Context, guildID string, q discord.MessageSearchQuery) (*discord.MessageSearchResult, error) {
+	query := new(query).str("content", q.Content).
+		list("channel_id", q.ChannelIDs).list("author_id", q.AuthorIDs).list("author_type", q.AuthorTypes).list("has", q.Has).
+		list("mentions", q.Mentions).list("mentions_role_id", q.MentionRoles).opt("mention_everyone", q.MentionEveryone).
+		list("replied_to_user_id", q.RepliedToUserIDs).list("replied_to_message_id", q.RepliedToMessageIDs).opt("pinned", q.Pinned).
+		list("embed_type", q.EmbedTypes).list("embed_provider", q.EmbedProviders).list("link_hostname", q.LinkHostnames).
+		list("attachment_filename", q.AttachmentFilenames).list("attachment_extension", q.AttachmentExtensions).
+		str("max_id", q.Before).str("min_id", q.After).flag("include_nsfw", q.IncludeNSFW).
+		str("sort_by", q.SortBy).str("sort_order", q.SortOrder).num("limit", q.Limit).num("offset", q.Offset)
+	if q.Slop != nil {
+		query.str("slop", strconv.Itoa(*q.Slop))
+	}
+
+	out, err := fetch[struct {
+		discord.MessageSearchResult
+		Messages [][]*discord.Message `json:"messages"`
+
+		// Set in place of the others by a 202 Accepted.
+		Code       int     `json:"code"`
+		RetryAfter float64 `json:"retry_after"`
+	}](ctx, s, query.on("/guilds/"+esc(guildID)+"/messages/search"))
+	if err != nil {
+		return nil, err
+	}
+	if out.Code != 0 {
+		return nil, &SearchNotReadyError{RetryAfter: seconds(out.RetryAfter)}
+	}
+	out.MessageSearchResult.Messages = slices.Concat(out.Messages...)
+	return &out.MessageSearchResult, nil
 }
 
 // ChannelMessageCrosspost publishes a message of an announcement channel to

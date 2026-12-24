@@ -737,6 +737,59 @@ type SharedClientTheme struct {
 	BaseTheme     BaseTheme `json:"base_theme,omitempty"`
 }
 
+// MessageSearchQuery selects the messages Session.GuildMessagesSearch looks
+// for. Empty fields do not filter, and a list matches any of its values.
+type MessageSearchQuery struct {
+	Content string // up to 1024 characters
+	Slop    *int   // how many words may come between those of Content, up to 100; Discord defaults to 2
+
+	ChannelIDs []string // up to 500
+	AuthorIDs  []string
+
+	// AuthorTypes are "user", "bot" and "webhook", and Has what a message has:
+	// "image", "sound", "video", "file", "sticker", "embed", "link", "poll" or
+	// "snapshot". A "-" in front, as in "-bot", leaves those messages out.
+	AuthorTypes []string
+	Has         []string
+
+	Mentions            []string // user IDs
+	MentionRoles        []string // role IDs
+	MentionEveryone     *bool
+	RepliedToUserIDs    []string
+	RepliedToMessageIDs []string
+	Pinned              *bool
+
+	EmbedTypes           []string // "image", "video", "gif", "sound" or "article"
+	EmbedProviders       []string // such as "Tenor", in the same case
+	LinkHostnames        []string // such as "discord.com"
+	AttachmentFilenames  []string
+	AttachmentExtensions []string // such as "txt"
+
+	Before      string // a message ID
+	After       string // a message ID
+	IncludeNSFW bool   // search age-restricted channels too
+
+	SortBy    string // "timestamp", the default, or "relevance"
+	SortOrder string // "desc", the default, or "asc"; not for "relevance"
+	Limit     int    // up to 25, the default
+	Offset    int    // up to 9975
+}
+
+// MessageSearchResult is a page of the messages a search found, without
+// their Reactions. There can be fewer than the limit before the last page.
+type MessageSearchResult struct {
+	Messages     []*Message `json:"-"` // Discord nests each in a list of its own
+	TotalResults int        `json:"total_results"`
+
+	Threads []*Channel      `json:"threads"` // that hold the messages
+	Members []*ThreadMember `json:"members"` // the bot's, of the threads it joined
+
+	// DoingDeepHistoricalIndex says that Discord is still indexing old messages
+	// of the guild, DocumentsIndexed of them so far.
+	DoingDeepHistoricalIndex bool `json:"doing_deep_historical_index"`
+	DocumentsIndexed         int  `json:"documents_indexed"`
+}
+
 // MessageSend is the body of a Create Message request.
 type MessageSend struct {
 	Content         string                  `json:"content,omitempty"`

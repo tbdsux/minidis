@@ -30,7 +30,7 @@ See the [client example](../example/client/main.go).
 
 Every method takes a `context.Context` first. They cover:
 
-- messages, reactions, pins, polls and crossposting;
+- messages, reactions, pins, polls, crossposting and searching a guild's messages;
 - channels, permission overwrites, computed permissions, voice channel statuses, invites, typing and followed announcement channels;
 - invites, with the roles they give and the only users they are for;
 - threads and forum posts, their members and the archived ones;
@@ -61,6 +61,19 @@ for m, err := range s.GuildMembersAll(ctx, guildID) {
 		return err
 	}
 	fmt.Println(m.DisplayName())
+}
+```
+
+### Searching messages
+
+`GuildMessagesSearch` finds messages by their text, author, channel, what they hold and more. It needs the privileged Message Content intent. The first search of a guild can fail with a `*client.SearchNotReadyError` while Discord indexes its messages:
+
+```go
+found, err := s.GuildMessagesSearch(ctx, guildID, discord.MessageSearchQuery{Content: "release", Has: []string{"link"}})
+
+var notReady *client.SearchNotReadyError
+if errors.As(err, &notReady) {
+	// search again after notReady.RetryAfter
 }
 ```
 

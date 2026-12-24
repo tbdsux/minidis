@@ -55,6 +55,14 @@ func TestAPIEndpoints(t *testing.T) {
 		}},
 		{"POST /channels/C/polls/M/expire", func(s *Session) error { _, err := s.PollExpire(ctx, "C", "M"); return err }},
 
+		{"GET /guilds/G/messages/search?author_id=U&author_type=-bot&author_type=user&channel_id=C&channel_id=D&content=hi+there&has=image" +
+			"&limit=5&max_id=B&min_id=A&offset=10&pinned=false&slop=0&sort_by=relevance", func(s *Session) error {
+			_, err := s.GuildMessagesSearch(ctx, "G", discord.MessageSearchQuery{
+				Content: "hi there", Slop: discord.Int(0), ChannelIDs: []string{"C", "D"}, AuthorIDs: []string{"U"}, AuthorTypes: []string{"-bot", "user"},
+				Has: []string{"image"}, Pinned: discord.Bool(false), Before: "B", After: "A", SortBy: "relevance", Limit: 5, Offset: 10,
+			})
+			return err
+		}},
 		// Invites.
 		{"GET /invites/code?guild_scheduled_event_id=E&with_counts=true", func(s *Session) error { _, err := s.InviteWithEvent(ctx, "code", "E"); return err }},
 		{"GET /invites/code/target-users", func(s *Session) error { _, err := s.InviteTargetUsers(ctx, "code"); return err }},
@@ -418,6 +426,31 @@ func TestChannelParamsLeavesUnsetFieldsOut(t *testing.T) {
 	})
 	if len(body) != 3 || body["type"] != float64(1) || body["allow"] != "2048" || body["deny"] != "0" {
 		t.Errorf("overwrite body = %v", body)
+	}
+}
+
+func TestGuildMessagesSearch(t *testing.T) {
+	ctx := context.Background()
+	reply, status := `{"doing_deep_historical_index":false,"total_results":12,"messages":[[{"id":"1"}],[{"id":"2"}]],"threads":[{"id":"T"}]}`, http.StatusOK
+	s := newRESTSession(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		io.WriteString(w, reply)
+	})
+
+	res, err := s.GuildMessagesSearch(ctx, "G", discord.MessageSearchQuery{Content: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TotalResults != 12 || len(res.Messages) != 2 || res.Messages[1].ID != "2" || res.Threads[0].ID != "T" {
+		t.Errorf("result = %+v", res)
+	}
+
+	// A guild that is not indexed yet answers 202, not an empty result.
+	reply, status = `{"message":"Index not yet available. Try again later","code":110000,"documents_indexed":0,"retry_after":2}`, http.StatusAccepted
+	res, err = s.GuildMessagesSearch(ctx, "G", discord.MessageSearchQuery{Content: "hi"})
+	var notReady *SearchNotReadyError
+	if res != nil || !errors.As(err, &notReady) || notReady.RetryAfter != 2*time.Second {
+		t.Errorf("without an index: %+v, %v", res, err)
 	}
 }
 
