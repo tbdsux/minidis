@@ -202,6 +202,9 @@ type ChannelParams struct {
 	Locked              *bool     `json:"locked,omitempty"`
 	Invitable           *bool     `json:"invitable,omitempty"`
 	AppliedTags         *[]string `json:"applied_tags,omitempty"`
+
+	// Icon is that of a group DM (modify only), a data URI; see ImageData.
+	Icon Optional[string] `json:"icon,omitzero"`
 }
 
 // ChannelPosition moves a channel in a Modify Guild Channel Positions request.

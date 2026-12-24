@@ -134,12 +134,16 @@ func (s *Session) GuildPruneCount(ctx context.Context, guildID string, params di
 }
 
 // GuildPrune kicks the inactive members params selects, and returns how many
-// there were.
+// there were, unless params.SkipCount is set.
 func (s *Session) GuildPrune(ctx context.Context, guildID string, params discord.PruneParams) (int, error) {
 	body := struct {
 		Days         int      `json:"days,omitempty"`
 		IncludeRoles []string `json:"include_roles,omitempty"`
-	}{params.Days, params.IncludeRoles}
+		ComputeCount *bool    `json:"compute_prune_count,omitempty"`
+	}{Days: params.Days, IncludeRoles: params.IncludeRoles}
+	if params.SkipCount {
+		body.ComputeCount = discord.Bool(false)
+	}
 	out, err := call[struct {
 		Pruned int `json:"pruned"`
 	}](ctx, s, http.MethodPost, guildPath(guildID)+"/prune", body)
@@ -430,6 +434,13 @@ func (s *Session) CurrentApplicationEdit(ctx context.Context, params *discord.Ap
 }
 
 func appPath(appID string) string { return "/applications/" + esc(appID) }
+
+// ApplicationActivityInstance fetches a running Activity of an app and who is
+// in it. It fails with a 404 if there is none with the ID, so it can check
+// what a client says.
+func (s *Session) ApplicationActivityInstance(ctx context.Context, appID, instanceID string) (*discord.ApplicationActivityInstance, error) {
+	return fetch[*discord.ApplicationActivityInstance](ctx, s, appPath(appID)+"/activity-instances/"+esc(instanceID))
+}
 
 // ApplicationEmojis lists the emojis of an app, which the bot can use
 // anywhere.

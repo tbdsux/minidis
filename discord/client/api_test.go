@@ -55,6 +55,18 @@ func TestAPIEndpoints(t *testing.T) {
 		}},
 		{"POST /channels/C/polls/M/expire", func(s *Session) error { _, err := s.PollExpire(ctx, "C", "M"); return err }},
 
+		{"GET /channels/C/permissions/member/U?implicit=false", func(s *Session) error {
+			_, err := s.ChannelMemberPermissionsExplicit(ctx, "C", "U")
+			return err
+		}},
+		{"GET /channels/C/permissions/role/R?implicit=false", func(s *Session) error {
+			_, err := s.ChannelRolePermissionsExplicit(ctx, "C", "R")
+			return err
+		}},
+		{"GET /channels/C/messages/M/reactions/x?after=A&limit=5&type=1", func(s *Session) error {
+			_, err := s.MessageReactionsBurst(ctx, "C", "M", "x", 5, "A")
+			return err
+		}},
 		{"GET /guilds/G/messages/search?author_id=U&author_type=-bot&author_type=user&channel_id=C&channel_id=D&content=hi+there&has=image" +
 			"&limit=5&max_id=B&min_id=A&offset=10&pinned=false&slop=0&sort_by=relevance", func(s *Session) error {
 			_, err := s.GuildMessagesSearch(ctx, "G", discord.MessageSearchQuery{
@@ -63,6 +75,10 @@ func TestAPIEndpoints(t *testing.T) {
 			})
 			return err
 		}},
+		{"POST /users/@me/channels", func(s *Session) error { _, err := s.GroupDMCreate(ctx, []string{"tok"}, nil); return err }},
+		{"PUT /channels/C/recipients/U", func(s *Session) error { return s.GroupDMRecipientAdd(ctx, "C", "U", "tok", "") }},
+		{"DELETE /channels/C/recipients/U", func(s *Session) error { return s.GroupDMRecipientRemove(ctx, "C", "U") }},
+
 		// Invites.
 		{"GET /invites/code?guild_scheduled_event_id=E&with_counts=true", func(s *Session) error { _, err := s.InviteWithEvent(ctx, "code", "E"); return err }},
 		{"GET /invites/code/target-users", func(s *Session) error { _, err := s.InviteTargetUsers(ctx, "code"); return err }},
@@ -135,6 +151,10 @@ func TestAPIEndpoints(t *testing.T) {
 		{"GET /webhooks/W/tok/messages/M", func(s *Session) error { _, err := s.WebhookMessage(ctx, "W", "tok", "M", ""); return err }},
 		{"PATCH /webhooks/W/tok/messages/M?thread_id=T", func(s *Session) error {
 			_, err := s.WebhookMessageEdit(ctx, "W", "tok", "M", "T", &discord.WebhookEdit{})
+			return err
+		}},
+		{"PATCH /webhooks/W/tok/messages/M?with_components=true", func(s *Session) error {
+			_, err := s.WebhookMessageEdit(ctx, "W", "tok", "M", "", &discord.WebhookEdit{WithComponents: true})
 			return err
 		}},
 		{"DELETE /webhooks/W/tok/messages/M", func(s *Session) error { return s.WebhookMessageDelete(ctx, "W", "tok", "M", "") }},
@@ -312,6 +332,10 @@ func TestAPIEndpoints(t *testing.T) {
 		}},
 		{"GET /users/@me/guilds?before=B&limit=2&shard=0&with_counts=true", func(s *Session) error {
 			_, err := s.CurrentUserGuildsQuery(ctx, discord.UserGuildsQuery{Limit: 2, Before: "B", Shard: discord.Int(0)})
+			return err
+		}},
+		{"GET /applications/A/activity-instances/i-1-gc-2", func(s *Session) error {
+			_, err := s.ApplicationActivityInstance(ctx, "A", "i-1-gc-2")
 			return err
 		}},
 		{"GET /applications/A/commands?with_localizations=true", func(s *Session) error { _, err := s.ApplicationCommands(ctx, "A", ""); return err }},

@@ -227,6 +227,10 @@ type BulkBanResult struct {
 type PruneParams struct {
 	Days         int
 	IncludeRoles []string
+
+	// SkipCount makes Session.GuildPrune return 0 rather than wait for the
+	// number of members it removed, as Discord recommends for large guilds.
+	SkipCount bool
 }
 
 // VoiceState is a user's connection to a voice channel.

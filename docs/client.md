@@ -31,14 +31,14 @@ See the [client example](../example/client/main.go).
 Every method takes a `context.Context` first. They cover:
 
 - messages, reactions, pins, polls, crossposting and searching a guild's messages;
-- channels, permission overwrites, computed permissions, voice channel statuses, invites, typing and followed announcement channels;
+- channels, permission overwrites, computed permissions, voice channel statuses, typing, followed announcement channels and group DMs;
 - invites, with the roles they give and the only users they are for;
 - threads and forum posts, their members and the archived ones;
 - guilds, members (nicknames, roles, timeouts, moving between voice channels), roles, bans, pruning, the audit log, integrations, the widget, the welcome screen, onboarding and templates;
 - webhooks and the messages they send;
 - emojis of guilds and of the app, stickers and soundboard sounds;
 - auto moderation rules, scheduled events and stage instances;
-- the bot's user and application, application commands, interaction responses, linked role metadata, SKUs, entitlements and subscriptions;
+- the bot's user and application, its running Activities, application commands, interaction responses, linked role metadata, SKUs, entitlements and subscriptions;
 - OAuth2 tokens, and the endpoints that act as a user who authorized the app (see [OAuth2](#oauth2)).
 
 The names start with what they act on, such as `ChannelMessageSend`, `GuildMemberRoleAdd` or `GuildBanCreate`; browse them on [pkg.go.dev](https://pkg.go.dev/github.com/tbdsux/minidis/discord/client#Session).
@@ -171,9 +171,10 @@ A `Session` made with the user's token calls the API as them, with rate limits o
 ```go
 user := client.New("Bearer " + tok.AccessToken)
 
-me, err := user.CurrentUser(ctx)                   // identify
-auth, err := user.CurrentAuthorization(ctx)        // the scopes granted and when they expire
-conns, err := user.CurrentUserConnections(ctx)     // connections
+me, err := user.CurrentUser(ctx)                         // identify
+auth, err := user.CurrentAuthorization(ctx)              // the scopes granted and when they expire
+conns, err := user.CurrentUserConnections(ctx)           // connections
+member, err := user.CurrentUserGuildMember(ctx, guildID) // guilds.members.read
 _, err = user.CurrentUserRoleConnectionSet(ctx, appID, &discord.ApplicationRoleConnection{
 	PlatformName: "Example",
 	Metadata:     map[string]string{"level": "12"}, // keys of the app's RoleConnectionMetadata

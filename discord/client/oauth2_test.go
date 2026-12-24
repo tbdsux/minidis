@@ -228,6 +228,8 @@ func TestBearerEndpoints(t *testing.T) {
 			_, err := s.CurrentUserRoleConnection(ctx, "A")
 			return err
 		}},
+		{"DELETE /users/@me/applications/A/role-connection", "", func(s *Session) error { return s.CurrentUserRoleConnectionDelete(ctx, "A") }},
+		{"GET /users/@me/guilds/G/member", "", func(s *Session) error { _, err := s.CurrentUserGuildMember(ctx, "G"); return err }},
 		{"PUT /users/@me/applications/A/role-connection", `{"platform_name":"P","metadata":{"level":"3"}}`, func(s *Session) error {
 			_, err := s.CurrentUserRoleConnectionSet(ctx, "A", &discord.ApplicationRoleConnection{PlatformName: "P", Metadata: map[string]string{"level": "3"}})
 			return err

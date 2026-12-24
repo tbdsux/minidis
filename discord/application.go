@@ -255,3 +255,29 @@ type SessionStartLimit struct {
 	ResetAfter     int `json:"reset_after"` // milliseconds
 	MaxConcurrency int `json:"max_concurrency"`
 }
+
+// ActivityLocationKind is the kind of channel an Activity runs in.
+type ActivityLocationKind string
+
+const (
+	ActivityLocationGuildChannel   ActivityLocationKind = "gc"
+	ActivityLocationPrivateChannel ActivityLocationKind = "pc" // a DM or group DM
+)
+
+// ActivityLocation is where an Activity runs.
+type ActivityLocation struct {
+	ID        string               `json:"id"`
+	Kind      ActivityLocationKind `json:"kind"`
+	ChannelID string               `json:"channel_id"`
+	GuildID   string               `json:"guild_id"`
+}
+
+// ApplicationActivityInstance is a running Activity of an app and who is in
+// it.
+type ApplicationActivityInstance struct {
+	ApplicationID string           `json:"application_id"`
+	InstanceID    string           `json:"instance_id"`
+	LaunchID      string           `json:"launch_id"`
+	Location      ActivityLocation `json:"location"`
+	Users         []string         `json:"users"` // their IDs
+}

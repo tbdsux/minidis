@@ -323,7 +323,7 @@ const needSendMessages = PermissionMentionEveryone | PermissionSendTTSMessages |
 //
 // Session.ChannelMemberPermissions asks Discord instead, which also knows
 // what this cannot see, such as whether a member is connected to a voice
-// channel.
+// channel, and what else someone without PermissionConnect cannot do there.
 func MemberPermissions(guild *Guild, channel *Channel, member *Member) int64 {
 	userID := ""
 	if member.User != nil {

@@ -205,8 +205,10 @@ func (s *Session) permissions(ctx context.Context, path string) (int64, error) {
 }
 
 // ChannelMemberPermissions asks Discord for the permissions of a member in
-// a channel, with their roles and the channel's overwrites applied.
-// discord.MemberPermissions computes the same from objects already at hand.
+// a channel, with their roles and the channel's overwrites applied, and
+// without those of no use to someone who cannot view it or connect to it.
+// discord.MemberPermissions computes much the same from objects already at
+// hand.
 func (s *Session) ChannelMemberPermissions(ctx context.Context, channelID, userID string) (int64, error) {
 	return s.permissions(ctx, channelPath(channelID)+"/permissions/member/"+esc(userID))
 }
@@ -215,6 +217,19 @@ func (s *Session) ChannelMemberPermissions(ctx context.Context, channelID, userI
 // channel, with the channel's overwrites applied.
 func (s *Session) ChannelRolePermissions(ctx context.Context, channelID, roleID string) (int64, error) {
 	return s.permissions(ctx, channelPath(channelID)+"/permissions/role/"+esc(roleID))
+}
+
+// ChannelMemberPermissionsExplicit is ChannelMemberPermissions with the
+// permissions kept that someone who cannot view the channel or connect to it
+// has no use for: exactly what the roles and overwrites say.
+func (s *Session) ChannelMemberPermissionsExplicit(ctx context.Context, channelID, userID string) (int64, error) {
+	return s.permissions(ctx, channelPath(channelID)+"/permissions/member/"+esc(userID)+"?implicit=false")
+}
+
+// ChannelRolePermissionsExplicit is to ChannelRolePermissions what
+// ChannelMemberPermissionsExplicit is to ChannelMemberPermissions.
+func (s *Session) ChannelRolePermissionsExplicit(ctx context.Context, channelID, roleID string) (int64, error) {
+	return s.permissions(ctx, channelPath(channelID)+"/permissions/role/"+esc(roleID)+"?implicit=false")
 }
 
 // GuildMemberPermissions asks Discord for the permissions of a member in a
@@ -234,6 +249,14 @@ func (s *Session) GuildRolePermissions(ctx context.Context, guildID, roleID stri
 // empty. emoji is a Unicode emoji, or "name:id" for a custom one.
 func (s *Session) MessageReactions(ctx context.Context, channelID, messageID, emoji string, limit int, afterID string) ([]*discord.User, error) {
 	return fetch[[]*discord.User](ctx, s, reactionsPath(channelID, messageID, emoji)+pageQuery(limit, "after", afterID))
+}
+
+// MessageReactionsBurst is MessageReactions for super reactions, which that
+// leaves out.
+func (s *Session) MessageReactionsBurst(ctx context.Context, channelID, messageID, emoji string, limit int, afterID string) ([]*discord.User, error) {
+	path := new(query).num("type", int(discord.ReactionBurst)).num("limit", limit).str("after", afterID).
+		on(reactionsPath(channelID, messageID, emoji))
+	return fetch[[]*discord.User](ctx, s, path)
 }
 
 // MessageReactionsRemoveEmoji removes every reaction with one emoji from a
@@ -370,6 +393,32 @@ func (s *Session) InviteTargetUsersAdd(ctx context.Context, code string, userIDs
 // invite.
 func (s *Session) InviteTargetUsersRemove(ctx context.Context, code string, userIDs []string) error {
 	return s.Request(ctx, http.MethodPost, targetUsersPath(code)+"/bulk-delete", userIDsBody{userIDs}, nil)
+}
+
+// GroupDMCreate opens a group DM with users who gave the app an access token
+// with the gdm.join scope. nicks are their nicknames in it by user ID, and can
+// be nil. A bot can have 10 of them.
+func (s *Session) GroupDMCreate(ctx context.Context, accessTokens []string, nicks map[string]string) (*discord.Channel, error) {
+	body := struct {
+		AccessTokens []string          `json:"access_tokens"`
+		Nicks        map[string]string `json:"nicks,omitempty"`
+	}{accessTokens, nicks}
+	return call[*discord.Channel](ctx, s, http.MethodPost, "/users/@me/channels", body)
+}
+
+// GroupDMRecipientAdd adds a user to a group DM with their access token, which
+// needs the gdm.join scope. nick is their nickname in it, or empty.
+func (s *Session) GroupDMRecipientAdd(ctx context.Context, channelID, userID, accessToken, nick string) error {
+	body := struct {
+		AccessToken string `json:"access_token"`
+		Nick        string `json:"nick,omitempty"`
+	}{accessToken, nick}
+	return s.Request(ctx, http.MethodPut, channelPath(channelID)+"/recipients/"+esc(userID), body, nil)
+}
+
+// GroupDMRecipientRemove removes a user from a group DM.
+func (s *Session) GroupDMRecipientRemove(ctx context.Context, channelID, userID string) error {
+	return s.Request(ctx, http.MethodDelete, channelPath(channelID)+"/recipients/"+esc(userID), nil, nil)
 }
 
 // MessageThreadStart starts a thread from a message. The thread gets the ID
@@ -553,7 +602,8 @@ func (s *Session) WebhookMessage(ctx context.Context, webhookID, token, messageI
 // WebhookMessageEdit edits a message a webhook sent.
 func (s *Session) WebhookMessageEdit(ctx context.Context, webhookID, token, messageID, threadID string, edit *discord.WebhookEdit) (*discord.Message, error) {
 	out := &discord.Message{}
-	path := webhookMessageURL(webhookID, token, messageID, threadID)
+	path := new(query).str("thread_id", threadID).flag("with_components", edit.WithComponents).
+		on(webhookPath(webhookID, token) + "/messages/" + esc(messageID))
 	if err := s.requestWithFiles(ctx, http.MethodPatch, path, edit, edit.Files, out); err != nil {
 		return nil, err
 	}

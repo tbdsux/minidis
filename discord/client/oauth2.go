@@ -233,6 +233,12 @@ func (s *Session) CurrentUserConnections(ctx context.Context) ([]*discord.Connec
 	return fetch[[]*discord.Connection](ctx, s, "/users/@me/connections")
 }
 
+// CurrentUserGuildMember returns the session's user as a member of a guild. It
+// needs a Bearer token with the guilds.members.read scope.
+func (s *Session) CurrentUserGuildMember(ctx context.Context, guildID string) (*discord.Member, error) {
+	return fetch[*discord.Member](ctx, s, "/users/@me/guilds/"+esc(guildID)+"/member")
+}
+
 func roleConnectionPath(appID string) string {
 	return "/users/@me/applications/" + esc(appID) + "/role-connection"
 }
@@ -249,4 +255,11 @@ func (s *Session) CurrentUserRoleConnection(ctx context.Context, appID string) (
 // with the role_connections.write scope.
 func (s *Session) CurrentUserRoleConnectionSet(ctx context.Context, appID string, conn *discord.ApplicationRoleConnection) (*discord.ApplicationRoleConnection, error) {
 	return call[*discord.ApplicationRoleConnection](ctx, s, http.MethodPut, roleConnectionPath(appID), conn)
+}
+
+// CurrentUserRoleConnectionDelete removes what an app reports about the
+// session's user for its linked roles. It needs a Bearer token for that app
+// with the role_connections.write scope.
+func (s *Session) CurrentUserRoleConnectionDelete(ctx context.Context, appID string) error {
+	return s.Request(ctx, http.MethodDelete, roleConnectionPath(appID), nil, nil)
 }
