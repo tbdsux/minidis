@@ -538,6 +538,12 @@ func TestInviteTargetUsers(t *testing.T) {
 		t.Errorf("body = %v", body)
 	}
 
+	// An empty list must not make an invite for everyone.
+	refusing := newRESTSession(t, func(http.ResponseWriter, *http.Request) { t.Error("sent an invite for nobody") })
+	if _, err := refusing.ChannelInviteCreate(ctx, "C", &discord.InviteParams{TargetUserIDs: []string{}, RoleIDs: []string{"R"}}); err == nil {
+		t.Error("an empty list of target users was accepted")
+	}
+
 	ids := make([]string, maxTargetUserIDs+1)
 	for i := range ids {
 		ids[i] = strconv.Itoa(i)

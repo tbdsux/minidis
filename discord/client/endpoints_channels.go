@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -286,10 +287,14 @@ func (s *Session) ChannelInvites(ctx context.Context, channelID string) ([]*disc
 }
 
 // ChannelInviteCreate creates an invite to a channel. A nil params makes one
-// that lasts a day and has no limit of uses.
+// that lasts a day and has no limit of uses. It fails if TargetUserIDs is empty
+// but not nil, as the invite would be for everyone.
 func (s *Session) ChannelInviteCreate(ctx context.Context, channelID string, params *discord.InviteParams) (*discord.Invite, error) {
 	if params == nil {
 		params = &discord.InviteParams{}
+	}
+	if params.TargetUserIDs != nil && len(params.TargetUserIDs) == 0 {
+		return nil, errors.New("discord: TargetUserIDs is empty; leave it nil for an invite that everyone can accept")
 	}
 
 	path := channelPath(channelID) + "/invites"

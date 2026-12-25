@@ -311,7 +311,9 @@ type InviteParams struct {
 	// Manage Roles permission.
 	RoleIDs []string `json:"role_ids,omitempty"`
 
-	// TargetUserIDs are the only users who can see and accept the invite.
+	// TargetUserIDs are the only users who can see and accept the invite. Nil
+	// means everyone, and Session.ChannelInviteCreate refuses an empty list that
+	// is not nil. A slice built with append that ends up empty is still nil.
 	// Discord takes in more than 1000 of them in the background; see
 	// Session.InviteTargetUsersJob.
 	TargetUserIDs []string `json:"target_user_ids,omitempty"`
