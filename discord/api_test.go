@@ -207,6 +207,31 @@ func TestDecodeNewerFields(t *testing.T) {
 	}
 }
 
+// Discord does not validate the fields of an activity, so an odd one must not
+// lose the event it is in.
+func TestDecodeActivityWithWrongTypes(t *testing.T) {
+	var g GuildCreate
+	if err := json.Unmarshal([]byte(`{"id":"g","presences":[
+		{"user":{"id":"1"},"status":"online","activities":[
+			{"name":"Odd","type":"0","created_at":"now","flags":1.5,"instance":1,"party":{"id":7,"size":["1","5"]},"assets":[],"secrets":"s",
+				"buttons":[{"label":"Play"}],"emoji":{"id":5},"timestamps":{"start":"x"},"state":"in a match"},
+			"nonsense",{"name":"Fine"}]},
+		{"user":{"id":"2"},"status":"idle","activities":[]}]}`), &g); err != nil {
+		t.Fatal(err)
+	}
+	if g.ID != "g" || len(g.Presences) != 2 || g.Presences[1].Status != StatusIdle {
+		t.Fatalf("guild = %+v", g.Guild)
+	}
+	if a := g.Presences[0].Activities; len(a) != 3 || a[0].Name != "Odd" || a[0].State != "in a match" || a[0].Flags != 0 || a[2].Name != "Fine" {
+		t.Errorf("activities = %+v", a)
+	}
+
+	var a Activity
+	if err := json.Unmarshal([]byte(`{"name":`), &a); err == nil {
+		t.Error("invalid JSON was accepted")
+	}
+}
+
 func TestMemberPermissions(t *testing.T) {
 	guild := &Guild{ID: "g", OwnerID: "owner", Roles: []*Role{
 		{ID: "g", Permissions: PermissionViewChannel | PermissionSendMessages},

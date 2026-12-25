@@ -4,6 +4,7 @@ package discord
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"time"
 )
@@ -958,6 +959,19 @@ type Activity struct {
 
 	// StatusDisplayType is which text the member list shows.
 	StatusDisplayType StatusDisplayType `json:"status_display_type,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler. Discord does not validate the types
+// of an activity's fields, so a value of the wrong type is skipped rather than
+// failing the whole event, which can be a GUILD_CREATE.
+func (a *Activity) UnmarshalJSON(data []byte) error {
+	type alias Activity
+	err := json.Unmarshal(data, (*alias)(a)) // decodes the rest despite a wrong type
+	var wrongType *json.UnmarshalTypeError
+	if errors.As(err, &wrongType) {
+		return nil
+	}
+	return err
 }
 
 // StatusDisplayType is which text of an activity the member list shows.
