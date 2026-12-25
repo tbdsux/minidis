@@ -452,6 +452,11 @@ func TestResponseDetails(t *testing.T) {
 		if len(got) != 2 || got[0] != described || got[1].ID != "1" {
 			t.Errorf("attachments of a %s = %+v", name, got)
 		}
+		// Discord refuses an empty filename.
+		data, err := json.Marshal(got)
+		if want := `[{"id":"0","description":"alt text"},{"id":"1","filename":"b.png"}]`; err != nil || string(data) != want {
+			t.Errorf("attachments of a %s = %s, %v; want %s", name, data, err, want)
+		}
 	}
 	if plain := (Message{Files: files}); plain.responseData().Attachments != nil || plain.MessageSend().Attachments != nil {
 		t.Error("a message without described files lists its attachments")

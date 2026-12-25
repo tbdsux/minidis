@@ -349,7 +349,7 @@ type RoleParams struct {
 // for a file it already has.
 type MessageAttachment struct {
 	ID          string  `json:"id"`
-	Filename    string  `json:"filename"`
+	Filename    string  `json:"filename,omitempty"`
 	Title       string  `json:"title,omitempty"`
 	Description string  `json:"description,omitempty"`
 	ContentType string  `json:"content_type,omitempty"`
