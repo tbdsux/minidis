@@ -590,11 +590,14 @@ func TestLobbyAndProfileBodies(t *testing.T) {
 	// An empty value that is not nil clears the field, and nil leaves it.
 	body := captureBody(t, `{}`, func(s *Session) error {
 		_, err := s.LobbyEdit(ctx, "L", &discord.LobbyParams{Metadata: map[string]string{}, Members: []discord.LobbyMemberParams{
-			{ID: "U", AdditionalName: discord.Null[string]()},
+			{ID: "U", AdditionalName: discord.Null[string](), Flags: discord.Null[int]()},
+			{ID: "V", Flags: discord.Some(discord.LobbyMemberFlagCanLinkLobby)},
 		}})
 		return err
 	})
-	if !reflect.DeepEqual(body, map[string]any{"metadata": map[string]any{}, "members": []any{map[string]any{"id": "U", "additional_name": nil}}}) {
+	if !reflect.DeepEqual(body, map[string]any{"metadata": map[string]any{}, "members": []any{
+		map[string]any{"id": "U", "additional_name": nil, "flags": nil}, map[string]any{"id": "V", "flags": 1.0},
+	}}) {
 		t.Errorf("lobby = %v", body)
 	}
 

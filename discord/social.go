@@ -35,9 +35,9 @@ type LobbyParams struct {
 // LobbyMemberParams adds or changes a member of a lobby. Unset fields are left
 // unchanged.
 type LobbyMemberParams struct {
-	ID             string            `json:"id,omitempty"`      // of the user; not for Session.LobbyMemberSet
-	Metadata       map[string]string `json:"metadata,omitzero"` // up to 1000 characters in all
-	Flags          *int              `json:"flags,omitempty"`
+	ID             string            `json:"id,omitempty"`             // of the user; not for Session.LobbyMemberSet
+	Metadata       map[string]string `json:"metadata,omitzero"`        // up to 1000 characters in all
+	Flags          Optional[int]     `json:"flags,omitzero"`           // LobbyMemberFlagCanLinkLobby; Null takes it away
 	AdditionalName Optional[string]  `json:"additional_name,omitzero"` // up to 80 characters; Null removes it
 
 	// Remove takes the member out of the lobby instead. It is only for
