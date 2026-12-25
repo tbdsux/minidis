@@ -151,7 +151,8 @@ func (s *Session) Guild(ctx context.Context, guildID string) (*discord.Guild, er
 	return fetch[*discord.Guild](ctx, s, "/guilds/"+esc(guildID)+"?with_counts=true")
 }
 
-// GuildChannels lists a guild's channels.
+// GuildChannels lists a guild's channels, without its threads and without the
+// channels the bot cannot view, which Discord leaves out.
 func (s *Session) GuildChannels(ctx context.Context, guildID string) ([]*discord.Channel, error) {
 	return fetch[[]*discord.Channel](ctx, s, "/guilds/"+esc(guildID)+"/channels")
 }

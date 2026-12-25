@@ -8,6 +8,9 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,7 +56,39 @@ func TestAPIEndpoints(t *testing.T) {
 		}},
 		{"POST /channels/C/polls/M/expire", func(s *Session) error { _, err := s.PollExpire(ctx, "C", "M"); return err }},
 
+		{"GET /channels/C/permissions/member/U?implicit=false", func(s *Session) error {
+			_, err := s.ChannelMemberPermissionsExplicit(ctx, "C", "U")
+			return err
+		}},
+		{"GET /channels/C/permissions/role/R?implicit=false", func(s *Session) error {
+			_, err := s.ChannelRolePermissionsExplicit(ctx, "C", "R")
+			return err
+		}},
+		{"GET /channels/C/messages/M/reactions/x?after=A&limit=5&type=1", func(s *Session) error {
+			_, err := s.MessageReactionsBurst(ctx, "C", "M", "x", 5, "A")
+			return err
+		}},
+		{"GET /guilds/G/messages/search?author_id=U&author_type=-bot&author_type=user&channel_id=C&channel_id=D&content=hi+there&has=image" +
+			"&limit=5&max_id=B&min_id=A&offset=10&pinned=false&slop=0&sort_by=relevance", func(s *Session) error {
+			_, err := s.GuildMessagesSearch(ctx, "G", discord.MessageSearchQuery{
+				Content: "hi there", Slop: discord.Int(0), ChannelIDs: []string{"C", "D"}, AuthorIDs: []string{"U"}, AuthorTypes: []string{"-bot", "user"},
+				Has: []string{"image"}, Pinned: discord.Bool(false), Before: "B", After: "A", SortBy: "relevance", Limit: 5, Offset: 10,
+			})
+			return err
+		}},
+		{"POST /users/@me/channels", func(s *Session) error { _, err := s.GroupDMCreate(ctx, []string{"tok"}, nil); return err }},
+		{"PUT /channels/C/recipients/U", func(s *Session) error { return s.GroupDMRecipientAdd(ctx, "C", "U", "tok", "") }},
+		{"DELETE /channels/C/recipients/U", func(s *Session) error { return s.GroupDMRecipientRemove(ctx, "C", "U") }},
+
 		// Invites.
+		{"GET /invites/code?guild_scheduled_event_id=E&with_counts=true", func(s *Session) error { _, err := s.InviteWithEvent(ctx, "code", "E"); return err }},
+		{"GET /invites/code/target-users", func(s *Session) error { _, err := s.InviteTargetUsers(ctx, "code"); return err }},
+		{"PUT /invites/code/target-users", func(s *Session) error { return s.InviteTargetUsersSet(ctx, "code", []string{"1"}) }},
+		{"GET /invites/code/target-users/job-status", func(s *Session) error { _, err := s.InviteTargetUsersJob(ctx, "code"); return err }},
+		{"PUT /invites/code/target-users/U", func(s *Session) error { return s.InviteTargetUserAdd(ctx, "code", "U") }},
+		{"DELETE /invites/code/target-users/U", func(s *Session) error { return s.InviteTargetUserRemove(ctx, "code", "U") }},
+		{"POST /invites/code/target-users/bulk-add", func(s *Session) error { return s.InviteTargetUsersAdd(ctx, "code", []string{"1"}) }},
+		{"POST /invites/code/target-users/bulk-delete", func(s *Session) error { return s.InviteTargetUsersRemove(ctx, "code", []string{"1"}) }},
 		{"GET /channels/C/invites", func(s *Session) error { _, err := s.ChannelInvites(ctx, "C"); return err }},
 		{"POST /channels/C/invites", func(s *Session) error { _, err := s.ChannelInviteCreate(ctx, "C", nil); return err }},
 		{"GET /invites/code?with_counts=true", func(s *Session) error { _, err := s.Invite(ctx, "code"); return err }},
@@ -117,6 +152,10 @@ func TestAPIEndpoints(t *testing.T) {
 		{"GET /webhooks/W/tok/messages/M", func(s *Session) error { _, err := s.WebhookMessage(ctx, "W", "tok", "M", ""); return err }},
 		{"PATCH /webhooks/W/tok/messages/M?thread_id=T", func(s *Session) error {
 			_, err := s.WebhookMessageEdit(ctx, "W", "tok", "M", "T", &discord.WebhookEdit{})
+			return err
+		}},
+		{"PATCH /webhooks/W/tok/messages/M?with_components=true", func(s *Session) error {
+			_, err := s.WebhookMessageEdit(ctx, "W", "tok", "M", "", &discord.WebhookEdit{WithComponents: true})
 			return err
 		}},
 		{"DELETE /webhooks/W/tok/messages/M", func(s *Session) error { return s.WebhookMessageDelete(ctx, "W", "tok", "M", "") }},
@@ -292,6 +331,15 @@ func TestAPIEndpoints(t *testing.T) {
 			_, err := s.CurrentUserGuilds(ctx, 2, "A")
 			return err
 		}},
+		{"GET /users/@me/guilds?before=B&limit=2&shard=0&with_counts=true", func(s *Session) error {
+			_, err := s.CurrentUserGuildsQuery(ctx, discord.UserGuildsQuery{Limit: 2, Before: "B", Shard: discord.Int(0)})
+			return err
+		}},
+		{"GET /applications/A/activity-instances/i-1-gc-2", func(s *Session) error {
+			_, err := s.ApplicationActivityInstance(ctx, "A", "i-1-gc-2")
+			return err
+		}},
+		{"GET /applications/A/commands?with_localizations=true", func(s *Session) error { _, err := s.ApplicationCommands(ctx, "A", ""); return err }},
 		{"GET /voice/regions", func(s *Session) error { _, err := s.VoiceRegions(ctx); return err }},
 		{"GET /applications/@me", func(s *Session) error { _, err := s.CurrentApplication(ctx); return err }},
 		{"PATCH /applications/@me", func(s *Session) error {
@@ -308,6 +356,10 @@ func TestAPIEndpoints(t *testing.T) {
 			_, err := s.Entitlements(ctx, "A", discord.EntitlementsQuery{UserID: "U", SKUIDs: []string{"1", "2"}, ExcludeEnded: true})
 			return err
 		}},
+		{"GET /applications/A/entitlements?exclude_deleted=false", func(s *Session) error {
+			_, err := s.Entitlements(ctx, "A", discord.EntitlementsQuery{IncludeDeleted: true})
+			return err
+		}},
 		{"GET /applications/A/entitlements/E", func(s *Session) error { _, err := s.Entitlement(ctx, "A", "E"); return err }},
 		{"POST /applications/A/entitlements/E/consume", func(s *Session) error { return s.EntitlementConsume(ctx, "A", "E") }},
 		{"POST /applications/A/entitlements", func(s *Session) error {
@@ -317,6 +369,46 @@ func TestAPIEndpoints(t *testing.T) {
 		{"DELETE /applications/A/entitlements/E", func(s *Session) error { return s.TestEntitlementDelete(ctx, "A", "E") }},
 		{"GET /skus/K/subscriptions?user_id=U", func(s *Session) error { _, err := s.SKUSubscriptions(ctx, "K", "U", 0, ""); return err }},
 		{"GET /skus/K/subscriptions/S", func(s *Session) error { _, err := s.SKUSubscription(ctx, "K", "S"); return err }},
+
+		// The Social SDK.
+		{"POST /lobbies", func(s *Session) error { _, err := s.LobbyCreate(ctx, nil); return err }},
+		{"PUT /lobbies", func(s *Session) error { _, err := s.LobbyJoin(ctx, &discord.LobbyJoinParams{Secret: "s"}); return err }},
+		{"GET /lobbies/L", func(s *Session) error { _, err := s.Lobby(ctx, "L"); return err }},
+		{"PATCH /lobbies/L", func(s *Session) error { _, err := s.LobbyEdit(ctx, "L", &discord.LobbyParams{}); return err }},
+		{"DELETE /lobbies/L", func(s *Session) error { return s.LobbyDelete(ctx, "L") }},
+		{"PUT /lobbies/L/members/U", func(s *Session) error { _, err := s.LobbyMemberSet(ctx, "L", "U", nil); return err }},
+		{"POST /lobbies/L/members/bulk", func(s *Session) error { _, err := s.LobbyMembersEdit(ctx, "L", nil); return err }},
+		{"DELETE /lobbies/L/members/U", func(s *Session) error { return s.LobbyMemberRemove(ctx, "L", "U") }},
+		{"DELETE /lobbies/L/members/@me", func(s *Session) error { return s.LobbyLeave(ctx, "L") }},
+		{"PATCH /lobbies/L/channel-linking", func(s *Session) error { _, err := s.LobbyChannelLink(ctx, "L", "C"); return err }},
+		{"POST /lobbies/L/members/@me/invites", func(s *Session) error { _, err := s.LobbyInviteCreate(ctx, "L", ""); return err }},
+		{"POST /lobbies/L/members/U/invites", func(s *Session) error { _, err := s.LobbyInviteCreate(ctx, "L", "U"); return err }},
+		{"POST /lobbies/L/messages", func(s *Session) error {
+			_, err := s.LobbyMessageSend(ctx, "L", &discord.LobbyMessageParams{Content: "hi"})
+			return err
+		}},
+		{"GET /lobbies/L/messages?limit=5", func(s *Session) error { _, err := s.LobbyMessages(ctx, "L", 5); return err }},
+		{"PUT /lobbies/L/messages/M/moderation-metadata", func(s *Session) error {
+			return s.LobbyMessageModerate(ctx, "L", "M", map[string]string{"action": "hide"})
+		}},
+		{"PUT /partner-sdk/dms/U/V/messages/M/moderation-metadata", func(s *Session) error {
+			return s.GameDirectMessageModerate(ctx, "U", "V", "M", map[string]string{"action": "hide"})
+		}},
+		{"GET /applications/A/users/U/identities/x%2Fy/profile", func(s *Session) error {
+			_, err := s.ApplicationIdentityProfile(ctx, "A", "U", "x/y")
+			return err
+		}},
+		{"PATCH /applications/A/users/U/identities/x/profile", func(s *Session) error {
+			return s.ApplicationIdentityProfileEdit(ctx, "A", "U", "x", &discord.ApplicationIdentityProfileParams{})
+		}},
+		{"GET /users/U/application-identities/A", func(s *Session) error { _, err := s.UserApplicationIdentities(ctx, "U", "A"); return err }},
+		{"GET /applications/A/application-identities/STEAM/x?provider_id=p", func(s *Session) error {
+			_, err := s.ApplicationIdentities(ctx, "A", "STEAM", "x", "p")
+			return err
+		}},
+		{"POST /users/U/application-identities/A/NONE/x/delete", func(s *Session) error {
+			return s.ApplicationIdentityDelete(ctx, "A", &discord.ApplicationIdentity{UserID: "U", ProviderType: "NONE", ProviderIssuedUserID: "x"})
+		}},
 	}
 
 	for _, tt := range tests {
@@ -399,6 +491,140 @@ func TestChannelParamsLeavesUnsetFieldsOut(t *testing.T) {
 	})
 	if len(body) != 3 || body["type"] != float64(1) || body["allow"] != "2048" || body["deny"] != "0" {
 		t.Errorf("overwrite body = %v", body)
+	}
+}
+
+func TestGuildMessagesSearch(t *testing.T) {
+	ctx := context.Background()
+	reply, status := `{"doing_deep_historical_index":false,"total_results":12,"messages":[[{"id":"1"}],[{"id":"2"}]],"threads":[{"id":"T"}]}`, http.StatusOK
+	s := newRESTSession(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		io.WriteString(w, reply)
+	})
+
+	res, err := s.GuildMessagesSearch(ctx, "G", discord.MessageSearchQuery{Content: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TotalResults != 12 || len(res.Messages) != 2 || res.Messages[1].ID != "2" || res.Threads[0].ID != "T" {
+		t.Errorf("result = %+v", res)
+	}
+
+	// A guild that is not indexed yet answers 202, not an empty result.
+	reply, status = `{"message":"Index not yet available. Try again later","code":110000,"documents_indexed":0,"retry_after":2}`, http.StatusAccepted
+	res, err = s.GuildMessagesSearch(ctx, "G", discord.MessageSearchQuery{Content: "hi"})
+	var notReady *SearchNotReadyError
+	if res != nil || !errors.As(err, &notReady) || notReady.RetryAfter != 2*time.Second {
+		t.Errorf("without an index: %+v, %v", res, err)
+	}
+}
+
+func TestInviteTargetUsers(t *testing.T) {
+	ctx := context.Background()
+
+	for _, reply := range []string{"user_id\n111\n222\n", "user_id\r\n111\r\n222"} {
+		s := newRESTSession(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, reply) })
+		if ids, err := s.InviteTargetUsers(ctx, "code"); err != nil || !slices.Equal(ids, []string{"111", "222"}) {
+			t.Errorf("target users of %q = %q, %v", reply, ids, err)
+		}
+	}
+
+	// Up to 1000 users go in the JSON, and more in a file.
+	body := captureBody(t, `{"code":"c"}`, func(s *Session) error {
+		_, err := s.ChannelInviteCreate(ctx, "C", &discord.InviteParams{TargetUserIDs: []string{"1", "2"}, RoleIDs: []string{"R"}})
+		return err
+	})
+	if len(body) != 2 || len(body["target_user_ids"].([]any)) != 2 || body["role_ids"].([]any)[0] != "R" {
+		t.Errorf("body = %v", body)
+	}
+
+	// An empty list must not make an invite for everyone.
+	refusing := newRESTSession(t, func(http.ResponseWriter, *http.Request) { t.Error("sent an invite for nobody") })
+	if _, err := refusing.ChannelInviteCreate(ctx, "C", &discord.InviteParams{TargetUserIDs: []string{}, RoleIDs: []string{"R"}}); err == nil {
+		t.Error("an empty list of target users was accepted")
+	}
+
+	ids := make([]string, maxTargetUserIDs+1)
+	for i := range ids {
+		ids[i] = strconv.Itoa(i)
+	}
+	var form map[string]string
+	s := newRESTSession(t, func(w http.ResponseWriter, r *http.Request) {
+		_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		form = map[string]string{}
+		reader := multipart.NewReader(r.Body, params["boundary"])
+		for {
+			part, err := reader.NextPart()
+			if err != nil {
+				break
+			}
+			data, _ := io.ReadAll(part)
+			form[part.FormName()] = string(data)
+		}
+		io.WriteString(w, `{"code":"c"}`)
+	})
+
+	params := &discord.InviteParams{MaxUses: discord.Int(1), TargetUserIDs: ids}
+	invite, err := s.ChannelInviteCreate(ctx, "C", params)
+	if err != nil || invite.Code != "c" {
+		t.Fatalf("invite = %+v, %v", invite, err)
+	}
+	if len(form) != 2 || form["payload_json"] != `{"max_uses":1}` || form["target_users_file"] != strings.Join(ids, "\n") {
+		t.Errorf("form = %v", form)
+	}
+	if len(params.TargetUserIDs) != len(ids) {
+		t.Error("the caller's params were changed")
+	}
+
+	if err := s.InviteTargetUsersSet(ctx, "c", []string{"1", "2"}); err != nil || len(form) != 1 || form["target_users_file"] != "1\n2" {
+		t.Errorf("form = %v, %v", form, err)
+	}
+}
+
+func TestLobbyAndProfileBodies(t *testing.T) {
+	ctx := context.Background()
+
+	// An empty value that is not nil clears the field, and nil leaves it.
+	body := captureBody(t, `{}`, func(s *Session) error {
+		_, err := s.LobbyEdit(ctx, "L", &discord.LobbyParams{Metadata: map[string]string{}, Members: []discord.LobbyMemberParams{
+			{ID: "U", AdditionalName: discord.Null[string](), Flags: discord.Null[int]()},
+			{ID: "V", Flags: discord.Some(discord.LobbyMemberFlagCanLinkLobby)},
+		}})
+		return err
+	})
+	if !reflect.DeepEqual(body, map[string]any{"metadata": map[string]any{}, "members": []any{
+		map[string]any{"id": "U", "additional_name": nil, "flags": nil}, map[string]any{"id": "V", "flags": 1.0},
+	}}) {
+		t.Errorf("lobby = %v", body)
+	}
+
+	// A stat of 0 is still a stat.
+	body = captureBody(t, ``, func(s *Session) error {
+		return s.ApplicationIdentityProfileEdit(ctx, "A", "U", "x", &discord.ApplicationIdentityProfileParams{Data: &discord.ProfileData{
+			Primary: &discord.PrimaryProfileData{TotalWins: discord.Int(0), PlaytimeHours: discord.Float64(1.5)},
+			Dynamic: []*discord.DynamicProfileField{{Type: discord.DynamicProfileMedia, Name: "map", Value: discord.ProfileMedia{URL: "u"}}},
+		}})
+	})
+	want := map[string]any{"data": map[string]any{
+		"primary": map[string]any{"total_wins": 0.0, "playtime_hours": 1.5},
+		"dynamic": []any{map[string]any{"type": 3.0, "name": "map", "value": map[string]any{"url": "u"}}},
+	}}
+	if !reflect.DeepEqual(body, want) {
+		t.Errorf("profile = %v, want %v", body, want)
+	}
+
+	body = captureBody(t, `{"pruned":null}`, func(s *Session) error {
+		n, err := s.GuildPrune(ctx, "G", discord.PruneParams{SkipCount: true})
+		if n != 0 {
+			t.Errorf("pruned = %d", n)
+		}
+		return err
+	})
+	if !reflect.DeepEqual(body, map[string]any{"compute_prune_count": false}) {
+		t.Errorf("prune = %v", body)
 	}
 }
 

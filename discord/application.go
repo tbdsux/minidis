@@ -1,42 +1,86 @@
 package discord
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
 
-// Application is an app. Only ID and Flags are set on the one sent in READY.
+// Application is an app. Only ID, Flags and FlagsNew are set on the one sent
+// in READY.
 type Application struct {
-	ID                             string          `json:"id"`
-	Name                           string          `json:"name"`
-	Icon                           string          `json:"icon"`
-	Description                    string          `json:"description"`
-	BotPublic                      bool            `json:"bot_public"`
-	BotRequireCodeGrant            bool            `json:"bot_require_code_grant"`
-	Bot                            *User           `json:"bot"`
-	TermsOfServiceURL              string          `json:"terms_of_service_url"`
-	PrivacyPolicyURL               string          `json:"privacy_policy_url"`
-	Owner                          *User           `json:"owner"`
-	VerifyKey                      string          `json:"verify_key"` // the public key for HTTP interactions
-	Team                           json.RawMessage `json:"team"`
-	GuildID                        string          `json:"guild_id"`
-	CoverImage                     string          `json:"cover_image"`
-	Flags                          int             `json:"flags"`
-	ApproximateGuildCount          int             `json:"approximate_guild_count"`
-	ApproximateUserInstallCount    int             `json:"approximate_user_install_count"`
-	RedirectURIs                   []string        `json:"redirect_uris"`
-	InteractionsEndpointURL        string          `json:"interactions_endpoint_url"`
-	RoleConnectionsVerificationURL string          `json:"role_connections_verification_url"`
-	Tags                           []string        `json:"tags"`
-	CustomInstallURL               string          `json:"custom_install_url"`
-	InstallParams                  *InstallParams  `json:"install_params"`
+	ID                                string         `json:"id"`
+	Name                              string         `json:"name"`
+	Icon                              string         `json:"icon"`
+	Description                       string         `json:"description"`
+	BotPublic                         bool           `json:"bot_public"`
+	BotRequireCodeGrant               bool           `json:"bot_require_code_grant"`
+	Bot                               *User          `json:"bot"`
+	TermsOfServiceURL                 string         `json:"terms_of_service_url"`
+	PrivacyPolicyURL                  string         `json:"privacy_policy_url"`
+	Owner                             *User          `json:"owner"`
+	VerifyKey                         string         `json:"verify_key"` // the public key for HTTP interactions
+	Team                              *Team          `json:"team"`       // nil for an app owned by a user
+	GuildID                           string         `json:"guild_id"`
+	Guild                             *Guild         `json:"guild"` // partial
+	CoverImage                        string         `json:"cover_image"`
+	Flags                             int            `json:"flags"`            // the first 31 bits of FlagsNew
+	FlagsNew                          int64          `json:"flags_new,string"` // every flag
+	ApproximateGuildCount             int            `json:"approximate_guild_count"`
+	ApproximateUserInstallCount       int            `json:"approximate_user_install_count"`
+	ApproximateUserAuthorizationCount int            `json:"approximate_user_authorization_count"`
+	RedirectURIs                      []string       `json:"redirect_uris"`
+	InteractionsEndpointURL           string         `json:"interactions_endpoint_url"`
+	RoleConnectionsVerificationURL    string         `json:"role_connections_verification_url"`
+	Tags                              []string       `json:"tags"`
+	CustomInstallURL                  string         `json:"custom_install_url"`
+	InstallParams                     *InstallParams `json:"install_params"`
+	RPCOrigins                        []string       `json:"rpc_origins"`
+	PrimarySKUID                      string         `json:"primary_sku_id"` // of a game sold on Discord
+	Slug                              string         `json:"slug"`           // of a game sold on Discord
+
+	// EventWebhooksTypes are the webhook events Discord sends to
+	// EventWebhooksURL, such as "ENTITLEMENT_CREATE", while they are enabled.
+	EventWebhooksURL    string              `json:"event_webhooks_url"`
+	EventWebhooksStatus EventWebhooksStatus `json:"event_webhooks_status"`
+	EventWebhooksTypes  []string            `json:"event_webhooks_types"`
 
 	// IntegrationTypesConfig is the default install settings of each
 	// installation context the app supports.
 	IntegrationTypesConfig map[ApplicationIntegrationType]*IntegrationTypeConfig `json:"integration_types_config"`
 }
 
-// Application flags, for Application.Flags.
+// EventWebhooksStatus is whether an app gets webhook events.
+type EventWebhooksStatus int
+
+const (
+	EventWebhooksDisabled          EventWebhooksStatus = 1
+	EventWebhooksEnabled           EventWebhooksStatus = 2
+	EventWebhooksDisabledByDiscord EventWebhooksStatus = 3 // usually as the URL did not answer
+)
+
+// Team owns apps on behalf of its members.
+type Team struct {
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	Icon        string        `json:"icon"`
+	OwnerUserID string        `json:"owner_user_id"`
+	Members     []*TeamMember `json:"members"`
+}
+
+// TeamMembershipState is whether a user joined a team.
+type TeamMembershipState int
+
+const (
+	TeamMembershipInvited  TeamMembershipState = 1
+	TeamMembershipAccepted TeamMembershipState = 2
+)
+
+// TeamMember is a user in a Team.
+type TeamMember struct {
+	MembershipState TeamMembershipState `json:"membership_state"`
+	TeamID          string              `json:"team_id"`
+	User            *User               `json:"user"` // partial
+	Role            string              `json:"role"` // "admin", "developer" or "read_only"; see Team.OwnerUserID for the owner
+}
+
+// Application flags, for Application.Flags and FlagsNew.
 const (
 	ApplicationFlagAutoModerationRuleCreateBadge = 1 << 6
 	ApplicationFlagGatewayPresence               = 1 << 12
@@ -73,6 +117,11 @@ type ApplicationParams struct {
 	CoverImage                     Optional[string] `json:"cover_image,omitzero"`
 	InteractionsEndpointURL        *string          `json:"interactions_endpoint_url,omitempty"`
 	Tags                           *[]string        `json:"tags,omitempty"`
+
+	// EventWebhooksStatus is EventWebhooksEnabled or EventWebhooksDisabled.
+	EventWebhooksURL    *string             `json:"event_webhooks_url,omitempty"`
+	EventWebhooksStatus EventWebhooksStatus `json:"event_webhooks_status,omitempty"`
+	EventWebhooksTypes  *[]string           `json:"event_webhooks_types,omitempty"`
 
 	IntegrationTypesConfig map[ApplicationIntegrationType]*IntegrationTypeConfig `json:"integration_types_config,omitempty"`
 }
@@ -120,6 +169,13 @@ const (
 	SKUTypeSubscriptionGroup SKUType = 6 // made by Discord for each subscription SKU
 )
 
+// SKU flags, for SKU.Flags.
+const (
+	SKUFlagAvailable         = 1 << 2 // can be bought
+	SKUFlagGuildSubscription = 1 << 7 // for everyone in one guild
+	SKUFlagUserSubscription  = 1 << 8 // for the user who buys it
+)
+
 // SKU is a premium offering of an app.
 type SKU struct {
 	ID            string  `json:"id"`
@@ -140,6 +196,10 @@ type EntitlementsQuery struct {
 	Limit          int // up to 100, the default
 	GuildID        string
 	ExcludeEnded   bool
+	IncludeDeleted bool // Discord leaves deleted ones out otherwise
+
+	// Deprecated: Discord leaves deleted entitlements out by default, so this
+	// does nothing. Set IncludeDeleted to get them.
 	ExcludeDeleted bool
 }
 
@@ -194,4 +254,30 @@ type SessionStartLimit struct {
 	Remaining      int `json:"remaining"`
 	ResetAfter     int `json:"reset_after"` // milliseconds
 	MaxConcurrency int `json:"max_concurrency"`
+}
+
+// ActivityLocationKind is the kind of channel an Activity runs in.
+type ActivityLocationKind string
+
+const (
+	ActivityLocationGuildChannel   ActivityLocationKind = "gc"
+	ActivityLocationPrivateChannel ActivityLocationKind = "pc" // a DM or group DM
+)
+
+// ActivityLocation is where an Activity runs.
+type ActivityLocation struct {
+	ID        string               `json:"id"`
+	Kind      ActivityLocationKind `json:"kind"`
+	ChannelID string               `json:"channel_id"`
+	GuildID   string               `json:"guild_id"`
+}
+
+// ApplicationActivityInstance is a running Activity of an app and who is in
+// it.
+type ApplicationActivityInstance struct {
+	ApplicationID string           `json:"application_id"`
+	InstanceID    string           `json:"instance_id"`
+	LaunchID      string           `json:"launch_id"`
+	Location      ActivityLocation `json:"location"`
+	Users         []string         `json:"users"` // their IDs
 }

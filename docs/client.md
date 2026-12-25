@@ -30,14 +30,16 @@ See the [client example](../example/client/main.go).
 
 Every method takes a `context.Context` first. They cover:
 
-- messages, reactions, pins, polls and crossposting;
-- channels, permission overwrites, computed permissions, voice channel statuses, invites, typing and followed announcement channels;
+- messages, reactions, pins, polls, crossposting and searching a guild's messages;
+- channels, permission overwrites, computed permissions, voice channel statuses, typing, followed announcement channels and group DMs;
+- invites, with the roles they give and the only users they are for;
 - threads and forum posts, their members and the archived ones;
 - guilds, members (nicknames, roles, timeouts, moving between voice channels), roles, bans, pruning, the audit log, integrations, the widget, the welcome screen, onboarding and templates;
 - webhooks and the messages they send;
 - emojis of guilds and of the app, stickers and soundboard sounds;
 - auto moderation rules, scheduled events and stage instances;
-- the bot's user and application, application commands, interaction responses, linked role metadata, SKUs, entitlements and subscriptions;
+- the bot's user and application, its running Activities, application commands, interaction responses, linked role metadata, SKUs, entitlements and subscriptions;
+- for games that use the Social SDK: lobbies and their messages, moderation metadata, and the profiles behind game stats widgets;
 - OAuth2 tokens, and the endpoints that act as a user who authorized the app (see [OAuth2](#oauth2)).
 
 The names start with what they act on, such as `ChannelMessageSend`, `GuildMemberRoleAdd` or `GuildBanCreate`; browse them on [pkg.go.dev](https://pkg.go.dev/github.com/tbdsux/minidis/discord/client#Session).
@@ -60,6 +62,19 @@ for m, err := range s.GuildMembersAll(ctx, guildID) {
 		return err
 	}
 	fmt.Println(m.DisplayName())
+}
+```
+
+### Searching messages
+
+`GuildMessagesSearch` finds messages by their text, author, channel, what they hold and more. It needs the privileged Message Content intent. The first search of a guild can fail with a `*client.SearchNotReadyError` while Discord indexes its messages:
+
+```go
+found, err := s.GuildMessagesSearch(ctx, guildID, discord.MessageSearchQuery{Content: "release", Has: []string{"link"}})
+
+var notReady *client.SearchNotReadyError
+if errors.As(err, &notReady) {
+	// search again after notReady.RetryAfter
 }
 ```
 
@@ -138,6 +153,18 @@ tok, err := s.OAuth2Exchange(ctx, oauth, r.URL.Query().Get("code"))
 
 `AuthorizeURL` also makes bot invite links: leave `RedirectURI` empty, ask for the `bot` scope, and set `Permissions`, `GuildID` or `DisableGuildSelect` in `client.AuthorizeOptions`. `Prompt` asks again a user who already authorized the app (`consent`) or skips asking (`none`), and `IntegrationType` installs the app to a guild or the user with the `applications.commands` scope.
 
+Protect the code with PKCE by giving each authorization a verifier of its own, kept with the state. A code taken from the redirect is then of no use without it. Discord does not allow it with the `role_connections.write` scope:
+
+```go
+verifier := client.OAuth2Verifier()
+link := oauth.AuthorizeURL(state, &client.AuthorizeOptions{Verifier: verifier})
+
+// back at the redirect URI:
+tok, err := s.OAuth2ExchangePKCE(ctx, oauth, code, verifier)
+```
+
+With a verifier, `ClientSecret` can be left empty, for an app that cannot keep one. Refreshing its tokens without a secret also needs **Public Client** turned on, on the app's **OAuth2** page. An app that signs users in with other providers too should check that the redirect's `iss` parameter is `https://discord.com`.
+
 The token methods go through any `Session`, the bot's included, and its rate limiting. They authenticate with the client ID and secret, not the session's token, and a failure is a `*client.RESTError` whose `Message` is the OAuth2 error, such as `invalid_grant`. `tok.Expiry` says when the access token runs out; `s.OAuth2Refresh(ctx, oauth, tok.RefreshToken)` gets a new one, along with a new refresh token to store in place of the old one. `s.OAuth2Revoke` ends the authorization, and `s.OAuth2ClientCredentials` gets a token for the app's owner, for testing.
 
 A `Session` made with the user's token calls the API as them, with rate limits of its own:
@@ -145,9 +172,10 @@ A `Session` made with the user's token calls the API as them, with rate limits o
 ```go
 user := client.New("Bearer " + tok.AccessToken)
 
-me, err := user.CurrentUser(ctx)                   // identify
-auth, err := user.CurrentAuthorization(ctx)        // the scopes granted and when they expire
-conns, err := user.CurrentUserConnections(ctx)     // connections
+me, err := user.CurrentUser(ctx)                         // identify
+auth, err := user.CurrentAuthorization(ctx)              // the scopes granted and when they expire
+conns, err := user.CurrentUserConnections(ctx)           // connections
+member, err := user.CurrentUserGuildMember(ctx, guildID) // guilds.members.read
 _, err = user.CurrentUserRoleConnectionSet(ctx, appID, &discord.ApplicationRoleConnection{
 	PlatformName: "Example",
 	Metadata:     map[string]string{"level": "12"}, // keys of the app's RoleConnectionMetadata
@@ -228,6 +256,6 @@ s.Logger = slog.New(slog.DiscardHandler)
 
 ## Helpers
 
-`discord` has the small things a bot keeps needing: `User.Mention`, `User.AvatarURL`, `Member.DisplayName`, `Emoji.MessageFormat`, `Message.URL`, `discord.Timestamp`, `discord.SnowflakeTime`, `discord.ImageData` for uploading avatars and emojis, and `discord.MemberPermissions` to compute what a member may do in a channel.
+`discord` has the small things a bot keeps needing: `User.Mention`, `User.AvatarURL` and the URLs of other images, `Member.DisplayName`, `Emoji.MessageFormat`, `Message.URL`, `discord.Timestamp`, `discord.SnowflakeTime`, `discord.ImageData` for uploading avatars and emojis, and `discord.MemberPermissions` to compute what a member may do in a channel.
 
 Next: [State cache](./state.md).

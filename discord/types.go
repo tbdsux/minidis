@@ -4,6 +4,7 @@ package discord
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"time"
 )
@@ -21,6 +22,9 @@ func Int(v int) *int { return &v }
 // Int64 returns a pointer to v, for optional fields such as
 // DefaultMemberPermissions.
 func Int64(v int64) *int64 { return &v }
+
+// Float64 returns a pointer to v, for optional number fields.
+func Float64(v float64) *float64 { return &v }
 
 // Locale is a language code supported by Discord.
 type Locale string
@@ -156,16 +160,34 @@ type User struct {
 	System        bool   `json:"system"`
 	PublicFlags   int    `json:"public_flags"`
 
-	// The fields below are only sent for the bot's own user.
+	// The fields below are only sent for the session's own user: the bot's, or
+	// the one an OAuth2 token is for.
 	MFAEnabled bool   `json:"mfa_enabled"`
-	Verified   bool   `json:"verified"`
+	Verified   bool   `json:"verified"` // needs the email scope
+	Email      string `json:"email"`    // needs the email scope
 	Locale     Locale `json:"locale"`
 	Flags      int    `json:"flags"`
 
+	// PremiumType is the user's Nitro plan, one of the UserPremium constants.
+	// It is UserPremiumNone unless Discord approved the app for the
+	// identify.premium scope.
 	PremiumType      int               `json:"premium_type"`
 	AvatarDecoration *AvatarDecoration `json:"avatar_decoration_data"`
+	Collectibles     *Collectibles     `json:"collectibles"`
 	PrimaryGuild     *UserPrimaryGuild `json:"primary_guild"`
+
+	// Member is the user's member of the guild, without its User. It is only
+	// set in the Mentions of a message received from the gateway.
+	Member *Member `json:"member"`
 }
+
+// Nitro plans, for User.PremiumType.
+const (
+	UserPremiumNone         = 0
+	UserPremiumNitroClassic = 1
+	UserPremiumNitro        = 2
+	UserPremiumNitroBasic   = 3
+)
 
 // User flags, for User.PublicFlags and User.Flags.
 const (
@@ -189,6 +211,20 @@ const (
 type AvatarDecoration struct {
 	Asset string `json:"asset"`
 	SKUID string `json:"sku_id"`
+}
+
+// Collectibles are the cosmetics a user has on, other than the avatar
+// decoration.
+type Collectibles struct {
+	Nameplate *Nameplate `json:"nameplate"`
+}
+
+// Nameplate is the background of a user in the member list.
+type Nameplate struct {
+	SKUID   string `json:"sku_id"`
+	Asset   string `json:"asset"` // a path
+	Label   string `json:"label"`
+	Palette string `json:"palette"` // the background color, such as "cobalt"
 }
 
 // UserPrimaryGuild is the guild whose tag a user shows next to their name.
@@ -216,6 +252,7 @@ type Member struct {
 	Permissions      int64             `json:"permissions,string"`
 	TimeoutEnds      *time.Time        `json:"communication_disabled_until"`
 	AvatarDecoration *AvatarDecoration `json:"avatar_decoration_data"`
+	Collectibles     *Collectibles     `json:"collectibles"`
 }
 
 // Member flags, for Member.Flags. A bot can only change
@@ -230,6 +267,7 @@ const (
 	MemberFlagCompletedHomeActions         = 1 << 6
 	MemberFlagAutomodQuarantinedUsername   = 1 << 7
 	MemberFlagDMSettingsUpsellAcknowledged = 1 << 9
+	MemberFlagAutomodQuarantinedGuildTag   = 1 << 10
 )
 
 // Role is a guild role.
@@ -249,6 +287,10 @@ type Role struct {
 	Colors *RoleColors `json:"colors"`
 	Tags   *RoleTags   `json:"tags"`
 }
+
+// RoleFlagInPrompt is set in Role.Flags for a role that members can pick in
+// an onboarding prompt.
+const RoleFlagInPrompt = 1 << 0
 
 // RoleTags says what a managed role belongs to. Discord marks the boolean
 // tags by sending them as null, so they are decoded by their presence.
@@ -301,10 +343,14 @@ type RoleParams struct {
 	UnicodeEmoji Optional[string] `json:"unicode_emoji,omitzero"`
 }
 
-// MessageAttachment is a file attached to a message.
+// MessageAttachment is a file attached to a message. In a request, ID is that
+// of a file the message keeps, or for a new one its index in Files, such as
+// "0". Only Filename, Title, Description, IsSpoiler, and for a voice message
+// Duration and Waveform, can then be set, and only Description and IsSpoiler
+// for a file it already has.
 type MessageAttachment struct {
 	ID          string  `json:"id"`
-	Filename    string  `json:"filename"`
+	Filename    string  `json:"filename,omitempty"`
 	Title       string  `json:"title,omitempty"`
 	Description string  `json:"description,omitempty"`
 	ContentType string  `json:"content_type,omitempty"`
@@ -317,7 +363,33 @@ type MessageAttachment struct {
 	Duration    float64 `json:"duration_secs,omitempty"`
 	Waveform    string  `json:"waveform,omitempty"`
 	Flags       int     `json:"flags,omitempty"`
+
+	// IsSpoiler blurs the file until it is clicked. It is only for requests: a
+	// received attachment has AttachmentFlagIsSpoiler in Flags.
+	IsSpoiler *bool `json:"is_spoiler,omitempty"`
+
+	Placeholder        string `json:"placeholder,omitempty"` // a thumbhash of the image or video
+	PlaceholderVersion int    `json:"placeholder_version,omitempty"`
+
+	// The fields below are only set for a clip of a stream.
+	ClipParticipants []*User      `json:"clip_participants,omitempty"`
+	ClipCreatedAt    *time.Time   `json:"clip_created_at,omitempty"`
+	Application      *Application `json:"application,omitempty"` // what was streamed, if Discord knows it
 }
+
+// Attachment flags, for MessageAttachment.Flags. Discord may scan a file
+// after its message is sent, so the AttachmentFlagContains ones can also come
+// later, in a MESSAGE_UPDATE event.
+const (
+	AttachmentFlagIsClip                  = 1 << 0
+	AttachmentFlagIsThumbnail             = 1 << 1 // of a thread in a media channel
+	AttachmentFlagIsRemix                 = 1 << 2
+	AttachmentFlagIsSpoiler               = 1 << 3
+	AttachmentFlagContainsExplicitContent = 1 << 4
+	AttachmentFlagIsAnimated              = 1 << 5
+	AttachmentFlagContainsGoreContent     = 1 << 6
+	AttachmentFlagContainsSelfHarmContent = 1 << 7
+)
 
 // File is a file to upload with a message.
 type File struct {
@@ -341,7 +413,26 @@ type MessageEmbed struct {
 	Provider    *MessageEmbedProvider  `json:"provider,omitempty"`
 	Author      *MessageEmbedAuthor    `json:"author,omitempty"`
 	Fields      []*MessageEmbedField   `json:"fields,omitempty"`
+
+	// The fields below are only received, on the embeds Discord makes for links.
+	Audio      *MessageEmbedAudio `json:"audio,omitempty"`
+	Components ComponentList      `json:"components,omitempty"` // of an embed of type "components"
+	Flags      int                `json:"flags,omitempty"`
 }
+
+// Embed flags, for MessageEmbed.Flags. Discord may scan media after its
+// message is sent, so the EmbedFlagContains ones can also come later, in a
+// MESSAGE_UPDATE event.
+const (
+	EmbedFlagContainsExplicitContent = 1 << 4
+	EmbedFlagIsContentInventoryEntry = 1 << 5 // stands in for a reply to an activity card
+	EmbedFlagContainsGoreContent     = 1 << 6
+	EmbedFlagContainsSelfHarmContent = 1 << 7
+)
+
+// EmbedMediaFlagIsAnimated is set in the Flags of an animated image of an
+// embed.
+const EmbedMediaFlagIsAnimated = 1 << 5
 
 // MessageEmbedFooter is the footer of an embed.
 type MessageEmbedFooter struct {
@@ -356,6 +447,12 @@ type MessageEmbedImage struct {
 	ProxyURL string `json:"proxy_url,omitempty"`
 	Width    int    `json:"width,omitempty"`
 	Height   int    `json:"height,omitempty"`
+
+	ContentType        string `json:"content_type,omitempty"`
+	Description        string `json:"description,omitempty"` // alt text
+	Placeholder        string `json:"placeholder,omitempty"` // a thumbhash
+	PlaceholderVersion int    `json:"placeholder_version,omitempty"`
+	Flags              int    `json:"flags,omitempty"`
 }
 
 // MessageEmbedThumbnail is the thumbnail of an embed.
@@ -364,13 +461,34 @@ type MessageEmbedThumbnail struct {
 	ProxyURL string `json:"proxy_url,omitempty"`
 	Width    int    `json:"width,omitempty"`
 	Height   int    `json:"height,omitempty"`
+
+	ContentType        string `json:"content_type,omitempty"`
+	Description        string `json:"description,omitempty"` // alt text
+	Placeholder        string `json:"placeholder,omitempty"` // a thumbhash
+	PlaceholderVersion int    `json:"placeholder_version,omitempty"`
+	Flags              int    `json:"flags,omitempty"`
 }
 
 // MessageEmbedVideo is the video of an embed.
 type MessageEmbedVideo struct {
-	URL    string `json:"url,omitempty"`
-	Width  int    `json:"width,omitempty"`
-	Height int    `json:"height,omitempty"`
+	URL      string `json:"url,omitempty"`
+	ProxyURL string `json:"proxy_url,omitempty"`
+	Width    int    `json:"width,omitempty"`
+	Height   int    `json:"height,omitempty"`
+
+	ContentType        string `json:"content_type,omitempty"`
+	Description        string `json:"description,omitempty"` // alt text
+	Placeholder        string `json:"placeholder,omitempty"` // a thumbhash
+	PlaceholderVersion int    `json:"placeholder_version,omitempty"`
+	Flags              int    `json:"flags,omitempty"`
+}
+
+// MessageEmbedAudio is the audio of an embed.
+type MessageEmbedAudio struct {
+	URL         string `json:"url,omitempty"`
+	ProxyURL    string `json:"proxy_url,omitempty"`
+	ContentType string `json:"content_type,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // MessageEmbedProvider is the provider of an embed, such as a website.
@@ -559,6 +677,121 @@ type Message struct {
 	StickerItems        []*StickerItem              `json:"sticker_items"`
 	Position            int                         `json:"position"` // roughly, in a thread
 	Nonce               json.RawMessage             `json:"nonce"`    // a string or an integer
+
+	// Resolved holds the users, members, channels and roles the message refers
+	// to, such as in its select menus.
+	Resolved *ResolvedData `json:"resolved"`
+
+	// Actor is who caused the message, if not its Author: for a bot that joined
+	// (MessageTypeUserJoin), the user who added it.
+	Actor *User `json:"actor"`
+
+	RoleSubscriptionData *RoleSubscriptionData `json:"role_subscription_data"` // MessageTypeRoleSubscriptionPurchase
+	SharedClientTheme    *SharedClientTheme    `json:"shared_client_theme"`
+
+	// Activity and Application are set on a Rich Presence invite.
+	Activity    *MessageActivity `json:"activity"`
+	Application *Application     `json:"application"` // partial
+
+	// ChannelType is only set on a message received from the gateway.
+	ChannelType *ChannelType `json:"channel_type"`
+}
+
+// MessageActivityType is what a Rich Presence invite asks for.
+type MessageActivityType int
+
+const (
+	MessageActivityJoin          MessageActivityType = 1
+	MessageActivitySpectate      MessageActivityType = 2
+	MessageActivityListen        MessageActivityType = 3
+	MessageActivityJoinRequest   MessageActivityType = 5
+	MessageActivityStreamRequest MessageActivityType = 6
+)
+
+// MessageActivity is the Rich Presence invite of a message.
+type MessageActivity struct {
+	Type    MessageActivityType `json:"type"`
+	PartyID string              `json:"party_id"`
+}
+
+// RoleSubscriptionData is the role subscription a user bought or renewed.
+type RoleSubscriptionData struct {
+	ListingID             string `json:"role_subscription_listing_id"`
+	TierName              string `json:"tier_name"`
+	TotalMonthsSubscribed int    `json:"total_months_subscribed"`
+	IsRenewal             bool   `json:"is_renewal"`
+}
+
+// BaseTheme is the mode a SharedClientTheme builds on.
+type BaseTheme int
+
+const (
+	BaseThemeUnset    BaseTheme = 0 // the same as BaseThemeDark
+	BaseThemeDark     BaseTheme = 1
+	BaseThemeLight    BaseTheme = 2
+	BaseThemeDarker   BaseTheme = 3
+	BaseThemeMidnight BaseTheme = 4
+)
+
+// SharedClientTheme is a theme for the Discord app, shared in a message.
+type SharedClientTheme struct {
+	Colors        []string  `json:"colors"`         // up to 5, in hexadecimal, such as "5865F2"
+	GradientAngle int       `json:"gradient_angle"` // up to 360
+	BaseMix       int       `json:"base_mix"`       // the intensity of the colors, up to 100
+	BaseTheme     BaseTheme `json:"base_theme,omitempty"`
+}
+
+// MessageSearchQuery selects the messages Session.GuildMessagesSearch looks
+// for. Empty fields do not filter, and a list matches any of its values.
+type MessageSearchQuery struct {
+	Content string // up to 1024 characters
+	Slop    *int   // how many words may come between those of Content, up to 100; Discord defaults to 2
+
+	ChannelIDs []string // up to 500
+	AuthorIDs  []string
+
+	// AuthorTypes are "user", "bot" and "webhook", and Has what a message has:
+	// "image", "sound", "video", "file", "sticker", "embed", "link", "poll" or
+	// "snapshot". A "-" in front, as in "-bot", leaves those messages out.
+	AuthorTypes []string
+	Has         []string
+
+	Mentions            []string // user IDs
+	MentionRoles        []string // role IDs
+	MentionEveryone     *bool
+	RepliedToUserIDs    []string
+	RepliedToMessageIDs []string
+	Pinned              *bool
+
+	EmbedTypes           []string // "image", "video", "gif", "sound" or "article"
+	EmbedProviders       []string // such as "Tenor", in the same case
+	LinkHostnames        []string // such as "discord.com"
+	AttachmentFilenames  []string
+	AttachmentExtensions []string // such as "txt"
+
+	Before      string // a message ID
+	After       string // a message ID
+	IncludeNSFW bool   // search age-restricted channels too
+
+	SortBy    string // "timestamp", the default, or "relevance"
+	SortOrder string // "desc", the default, or "asc"; not for "relevance"
+	Limit     int    // up to 25, the default
+	Offset    int    // up to 9975
+}
+
+// MessageSearchResult is a page of the messages a search found, without
+// their Reactions. There can be fewer than the limit before the last page.
+type MessageSearchResult struct {
+	Messages     []*Message `json:"-"` // Discord nests each in a list of its own
+	TotalResults int        `json:"total_results"`
+
+	Threads []*Channel      `json:"threads"` // that hold the messages
+	Members []*ThreadMember `json:"members"` // the bot's, of the threads it joined
+
+	// DoingDeepHistoricalIndex says that Discord is still indexing old messages
+	// of the guild, DocumentsIndexed of them so far.
+	DoingDeepHistoricalIndex bool `json:"doing_deep_historical_index"`
+	DocumentsIndexed         int  `json:"documents_indexed"`
 }
 
 // MessageSend is the body of a Create Message request.
@@ -573,6 +806,12 @@ type MessageSend struct {
 	Flags           MessageFlags            `json:"flags,omitempty"`
 	Poll            *PollCreateRequest      `json:"poll,omitempty"`
 	Files           []*File                 `json:"-"`
+
+	// Attachments describe the Files, such as to give one alt text or mark it
+	// as a spoiler; see MessageAttachment.
+	Attachments []*MessageAttachment `json:"attachments,omitempty"`
+
+	SharedClientTheme *SharedClientTheme `json:"shared_client_theme,omitempty"`
 
 	// Nonce identifies the message in MESSAGE_CREATE. With EnforceNonce, a
 	// second message with the same nonce from the bot within a few minutes is
@@ -709,6 +948,79 @@ type Activity struct {
 	CreatedAt     int64               `json:"created_at,omitempty"` // Unix milliseconds
 	Timestamps    *ActivityTimestamps `json:"timestamps,omitempty"`
 	Emoji         *Emoji              `json:"emoji,omitempty"`
+	DetailsURL    string              `json:"details_url,omitempty"`
+	StateURL      string              `json:"state_url,omitempty"`
+	Party         *ActivityParty      `json:"party,omitempty"`
+	Assets        *ActivityAssets     `json:"assets,omitempty"`
+	Secrets       *ActivitySecrets    `json:"secrets,omitempty"`
+	Instance      bool                `json:"instance,omitempty"`
+	Flags         ActivityFlags       `json:"flags,omitempty"`
+	Buttons       []string            `json:"buttons,omitempty"` // their labels
+
+	// StatusDisplayType is which text the member list shows.
+	StatusDisplayType StatusDisplayType `json:"status_display_type,omitempty"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler. Discord does not validate the types
+// of an activity's fields, so a value of the wrong type is skipped rather than
+// failing the whole event, which can be a GUILD_CREATE.
+func (a *Activity) UnmarshalJSON(data []byte) error {
+	type alias Activity
+	err := json.Unmarshal(data, (*alias)(a)) // decodes the rest despite a wrong type
+	var wrongType *json.UnmarshalTypeError
+	if errors.As(err, &wrongType) {
+		return nil
+	}
+	return err
+}
+
+// StatusDisplayType is which text of an activity the member list shows.
+type StatusDisplayType int
+
+const (
+	StatusDisplayName    StatusDisplayType = 0
+	StatusDisplayState   StatusDisplayType = 1
+	StatusDisplayDetails StatusDisplayType = 2
+)
+
+// ActivityFlags is a bitfield of what an activity supports.
+type ActivityFlags int
+
+const (
+	ActivityFlagInstance                 ActivityFlags = 1 << 0
+	ActivityFlagJoin                     ActivityFlags = 1 << 1
+	ActivityFlagSpectate                 ActivityFlags = 1 << 2
+	ActivityFlagJoinRequest              ActivityFlags = 1 << 3
+	ActivityFlagSync                     ActivityFlags = 1 << 4
+	ActivityFlagPlay                     ActivityFlags = 1 << 5
+	ActivityFlagPartyPrivacyFriends      ActivityFlags = 1 << 6
+	ActivityFlagPartyPrivacyVoiceChannel ActivityFlags = 1 << 7
+	ActivityFlagEmbedded                 ActivityFlags = 1 << 8
+)
+
+// ActivityParty is the group a player is in.
+type ActivityParty struct {
+	ID   string `json:"id,omitempty"`
+	Size []int  `json:"size,omitempty"` // the current size and the maximum
+}
+
+// ActivityAssets are the images of an activity. An image is the ID of an
+// asset of its app, or "mp:" and a path on https://media.discordapp.net.
+type ActivityAssets struct {
+	LargeImage       string `json:"large_image,omitempty"`
+	LargeText        string `json:"large_text,omitempty"`
+	LargeURL         string `json:"large_url,omitempty"`
+	SmallImage       string `json:"small_image,omitempty"`
+	SmallText        string `json:"small_text,omitempty"`
+	SmallURL         string `json:"small_url,omitempty"`
+	InviteCoverImage string `json:"invite_cover_image,omitempty"`
+}
+
+// ActivitySecrets are what others need to join or watch a game.
+type ActivitySecrets struct {
+	Join     string `json:"join,omitempty"`
+	Spectate string `json:"spectate,omitempty"`
+	Match    string `json:"match,omitempty"`
 }
 
 // ActivityTimestamps are when an activity started and ends, in Unix milliseconds.

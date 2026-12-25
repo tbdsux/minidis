@@ -3,10 +3,12 @@ package client
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +51,25 @@ func (q *query) flag(name string, value bool) *query {
 	return q
 }
 
+// opt adds a boolean that means something when it is false too.
+func (q *query) opt(name string, value *bool) *query {
+	if value != nil {
+		q.str(name, strconv.FormatBool(*value))
+	}
+	return q
+}
+
+// list adds the parameter once for each value.
+func (q *query) list(name string, values []string) *query {
+	if len(values) > 0 {
+		if q.v == nil {
+			q.v = url.Values{}
+		}
+		q.v[name] = values
+	}
+	return q
+}
+
 // on appends the query to path.
 func (q *query) on(path string) string {
 	if len(q.v) == 0 {
@@ -82,6 +103,54 @@ func (s *Session) ChannelMessagesQuery(ctx context.Context, channelID string, q 
 	path := new(query).num("limit", q.Limit).str("before", q.Before).str("after", q.After).str("around", q.Around).
 		on(channelPath(channelID) + "/messages")
 	return fetch[[]*discord.Message](ctx, s, path)
+}
+
+// SearchNotReadyError is returned by GuildMessagesSearch while Discord has
+// yet to index the messages of the guild, which searching it starts.
+type SearchNotReadyError struct {
+	// RetryAfter is how long to wait before searching again. If it is 0, wait a
+	// little anyway.
+	RetryAfter time.Duration
+}
+
+func (e *SearchNotReadyError) Error() string {
+	return fmt.Sprintf("discord: the messages of the guild are not indexed for searching yet; retry after %s", e.RetryAfter)
+}
+
+// GuildMessagesSearch finds messages in the channels of a guild that the bot
+// can read, newest first unless q says otherwise. It needs the Read Message
+// History permission and the privileged Message Content intent, enabled in the
+// developer portal. The first search of a guild can fail with a
+// *SearchNotReadyError.
+func (s *Session) GuildMessagesSearch(ctx context.Context, guildID string, q discord.MessageSearchQuery) (*discord.MessageSearchResult, error) {
+	query := new(query).str("content", q.Content).
+		list("channel_id", q.ChannelIDs).list("author_id", q.AuthorIDs).list("author_type", q.AuthorTypes).list("has", q.Has).
+		list("mentions", q.Mentions).list("mentions_role_id", q.MentionRoles).opt("mention_everyone", q.MentionEveryone).
+		list("replied_to_user_id", q.RepliedToUserIDs).list("replied_to_message_id", q.RepliedToMessageIDs).opt("pinned", q.Pinned).
+		list("embed_type", q.EmbedTypes).list("embed_provider", q.EmbedProviders).list("link_hostname", q.LinkHostnames).
+		list("attachment_filename", q.AttachmentFilenames).list("attachment_extension", q.AttachmentExtensions).
+		str("max_id", q.Before).str("min_id", q.After).flag("include_nsfw", q.IncludeNSFW).
+		str("sort_by", q.SortBy).str("sort_order", q.SortOrder).num("limit", q.Limit).num("offset", q.Offset)
+	if q.Slop != nil {
+		query.str("slop", strconv.Itoa(*q.Slop))
+	}
+
+	out, err := fetch[struct {
+		discord.MessageSearchResult
+		Messages [][]*discord.Message `json:"messages"`
+
+		// Set in place of the others by a 202 Accepted.
+		Code       int     `json:"code"`
+		RetryAfter float64 `json:"retry_after"`
+	}](ctx, s, query.on("/guilds/"+esc(guildID)+"/messages/search"))
+	if err != nil {
+		return nil, err
+	}
+	if out.Code != 0 {
+		return nil, &SearchNotReadyError{RetryAfter: seconds(out.RetryAfter)}
+	}
+	out.MessageSearchResult.Messages = slices.Concat(out.Messages...)
+	return &out.MessageSearchResult, nil
 }
 
 // ChannelMessageCrosspost publishes a message of an announcement channel to
@@ -137,8 +206,10 @@ func (s *Session) permissions(ctx context.Context, path string) (int64, error) {
 }
 
 // ChannelMemberPermissions asks Discord for the permissions of a member in
-// a channel, with their roles and the channel's overwrites applied.
-// discord.MemberPermissions computes the same from objects already at hand.
+// a channel, with their roles and the channel's overwrites applied, and
+// without those of no use to someone who cannot view it or connect to it.
+// discord.MemberPermissions computes much the same from objects already at
+// hand.
 func (s *Session) ChannelMemberPermissions(ctx context.Context, channelID, userID string) (int64, error) {
 	return s.permissions(ctx, channelPath(channelID)+"/permissions/member/"+esc(userID))
 }
@@ -147,6 +218,19 @@ func (s *Session) ChannelMemberPermissions(ctx context.Context, channelID, userI
 // channel, with the channel's overwrites applied.
 func (s *Session) ChannelRolePermissions(ctx context.Context, channelID, roleID string) (int64, error) {
 	return s.permissions(ctx, channelPath(channelID)+"/permissions/role/"+esc(roleID))
+}
+
+// ChannelMemberPermissionsExplicit is ChannelMemberPermissions with the
+// permissions kept that someone who cannot view the channel or connect to it
+// has no use for: exactly what the roles and overwrites say.
+func (s *Session) ChannelMemberPermissionsExplicit(ctx context.Context, channelID, userID string) (int64, error) {
+	return s.permissions(ctx, channelPath(channelID)+"/permissions/member/"+esc(userID)+"?implicit=false")
+}
+
+// ChannelRolePermissionsExplicit is to ChannelRolePermissions what
+// ChannelMemberPermissionsExplicit is to ChannelMemberPermissions.
+func (s *Session) ChannelRolePermissionsExplicit(ctx context.Context, channelID, roleID string) (int64, error) {
+	return s.permissions(ctx, channelPath(channelID)+"/permissions/role/"+esc(roleID)+"?implicit=false")
 }
 
 // GuildMemberPermissions asks Discord for the permissions of a member in a
@@ -166,6 +250,14 @@ func (s *Session) GuildRolePermissions(ctx context.Context, guildID, roleID stri
 // empty. emoji is a Unicode emoji, or "name:id" for a custom one.
 func (s *Session) MessageReactions(ctx context.Context, channelID, messageID, emoji string, limit int, afterID string) ([]*discord.User, error) {
 	return fetch[[]*discord.User](ctx, s, reactionsPath(channelID, messageID, emoji)+pageQuery(limit, "after", afterID))
+}
+
+// MessageReactionsBurst is MessageReactions for super reactions, which that
+// leaves out.
+func (s *Session) MessageReactionsBurst(ctx context.Context, channelID, messageID, emoji string, limit int, afterID string) ([]*discord.User, error) {
+	path := new(query).num("type", int(discord.ReactionBurst)).num("limit", limit).str("after", afterID).
+		on(reactionsPath(channelID, messageID, emoji))
+	return fetch[[]*discord.User](ctx, s, path)
 }
 
 // MessageReactionsRemoveEmoji removes every reaction with one emoji from a
@@ -195,12 +287,42 @@ func (s *Session) ChannelInvites(ctx context.Context, channelID string) ([]*disc
 }
 
 // ChannelInviteCreate creates an invite to a channel. A nil params makes one
-// that lasts a day and has no limit of uses.
+// that lasts a day and has no limit of uses. It fails if TargetUserIDs is empty
+// but not nil, as the invite would be for everyone.
 func (s *Session) ChannelInviteCreate(ctx context.Context, channelID string, params *discord.InviteParams) (*discord.Invite, error) {
 	if params == nil {
 		params = &discord.InviteParams{}
 	}
-	return call[*discord.Invite](ctx, s, http.MethodPost, channelPath(channelID)+"/invites", params)
+	if params.TargetUserIDs != nil && len(params.TargetUserIDs) == 0 {
+		return nil, errors.New("discord: TargetUserIDs is empty; leave it nil for an invite that everyone can accept")
+	}
+
+	path := channelPath(channelID) + "/invites"
+	if len(params.TargetUserIDs) <= maxTargetUserIDs {
+		return call[*discord.Invite](ctx, s, http.MethodPost, path, params)
+	}
+
+	body := *params
+	body.TargetUserIDs = nil // sent as a file
+	out := &discord.Invite{}
+	if err := s.sendTargetUsers(ctx, http.MethodPost, path, body, params.TargetUserIDs, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// maxTargetUserIDs is how many users an invite can be made for without a file.
+const maxTargetUserIDs = 1000
+
+// sendTargetUsers sends userIDs as the CSV file Discord takes them in, along
+// with body unless it is nil.
+func (s *Session) sendTargetUsers(ctx context.Context, method, path string, body any, userIDs []string, out any) error {
+	file := &discord.File{Name: "target_users.csv", ContentType: "text/csv", Reader: strings.NewReader(strings.Join(userIDs, "\n"))}
+	payload, contentType, err := encodeForm(body, []*discord.File{file}, func(int) string { return "target_users_file" })
+	if err != nil {
+		return err
+	}
+	return s.send(ctx, method, path, contentType, payload, out)
 }
 
 // Invite fetches an invite by its code, with the approximate member counts
@@ -209,9 +331,99 @@ func (s *Session) Invite(ctx context.Context, code string) (*discord.Invite, err
 	return fetch[*discord.Invite](ctx, s, "/invites/"+esc(code)+"?with_counts=true")
 }
 
+// InviteWithEvent is Invite with a scheduled event of the guild, in
+// GuildScheduledEvent.
+func (s *Session) InviteWithEvent(ctx context.Context, code, eventID string) (*discord.Invite, error) {
+	path := new(query).flag("with_counts", true).str("guild_scheduled_event_id", eventID).on("/invites/" + esc(code))
+	return fetch[*discord.Invite](ctx, s, path)
+}
+
 // InviteDelete revokes an invite.
 func (s *Session) InviteDelete(ctx context.Context, code string) (*discord.Invite, error) {
 	return call[*discord.Invite](ctx, s, http.MethodDelete, "/invites/"+esc(code), nil)
+}
+
+func targetUsersPath(code string) string { return "/invites/" + esc(code) + "/target-users" }
+
+// InviteTargetUsers lists the IDs of the only users who can see and accept an
+// invite. It and InviteTargetUsersJob need the bot to have made the invite, or
+// the Manage Guild or View Audit Log permission; the methods that change the
+// users need one of the first two.
+func (s *Session) InviteTargetUsers(ctx context.Context, code string) ([]string, error) {
+	var csv rawBody
+	if err := s.Request(ctx, http.MethodGet, targetUsersPath(code), nil, &csv); err != nil {
+		return nil, err
+	}
+
+	// One column of IDs under the header user_id.
+	ids := strings.Fields(string(csv))
+	if len(ids) > 0 && ids[0] == "user_id" {
+		ids = ids[1:]
+	}
+	return ids, nil
+}
+
+// InviteTargetUsersSet replaces the users who can see and accept an invite.
+// Discord does it in the background; see InviteTargetUsersJob.
+func (s *Session) InviteTargetUsersSet(ctx context.Context, code string, userIDs []string) error {
+	return s.sendTargetUsers(ctx, http.MethodPut, targetUsersPath(code), nil, userIDs, nil)
+}
+
+// InviteTargetUsersJob reports on the last InviteTargetUsersSet of an invite,
+// or on its creation with more than 1000 TargetUserIDs.
+func (s *Session) InviteTargetUsersJob(ctx context.Context, code string) (*discord.InviteTargetUsersJob, error) {
+	return fetch[*discord.InviteTargetUsersJob](ctx, s, targetUsersPath(code)+"/job-status")
+}
+
+// InviteTargetUserAdd lets one more user see and accept an invite.
+func (s *Session) InviteTargetUserAdd(ctx context.Context, code, userID string) error {
+	return s.Request(ctx, http.MethodPut, targetUsersPath(code)+"/"+esc(userID), nil, nil)
+}
+
+// InviteTargetUserRemove stops one user from seeing and accepting an invite.
+func (s *Session) InviteTargetUserRemove(ctx context.Context, code, userID string) error {
+	return s.Request(ctx, http.MethodDelete, targetUsersPath(code)+"/"+esc(userID), nil, nil)
+}
+
+type userIDsBody struct {
+	UserIDs []string `json:"user_ids"`
+}
+
+// InviteTargetUsersAdd lets up to 1000 more users see and accept an invite.
+func (s *Session) InviteTargetUsersAdd(ctx context.Context, code string, userIDs []string) error {
+	return s.Request(ctx, http.MethodPost, targetUsersPath(code)+"/bulk-add", userIDsBody{userIDs}, nil)
+}
+
+// InviteTargetUsersRemove stops up to 1000 users from seeing and accepting an
+// invite.
+func (s *Session) InviteTargetUsersRemove(ctx context.Context, code string, userIDs []string) error {
+	return s.Request(ctx, http.MethodPost, targetUsersPath(code)+"/bulk-delete", userIDsBody{userIDs}, nil)
+}
+
+// GroupDMCreate opens a group DM with users who gave the app an access token
+// with the gdm.join scope. nicks are their nicknames in it by user ID, and can
+// be nil. A bot can have 10 of them.
+func (s *Session) GroupDMCreate(ctx context.Context, accessTokens []string, nicks map[string]string) (*discord.Channel, error) {
+	body := struct {
+		AccessTokens []string          `json:"access_tokens"`
+		Nicks        map[string]string `json:"nicks,omitempty"`
+	}{accessTokens, nicks}
+	return call[*discord.Channel](ctx, s, http.MethodPost, "/users/@me/channels", body)
+}
+
+// GroupDMRecipientAdd adds a user to a group DM with their access token, which
+// needs the gdm.join scope. nick is their nickname in it, or empty.
+func (s *Session) GroupDMRecipientAdd(ctx context.Context, channelID, userID, accessToken, nick string) error {
+	body := struct {
+		AccessToken string `json:"access_token"`
+		Nick        string `json:"nick,omitempty"`
+	}{accessToken, nick}
+	return s.Request(ctx, http.MethodPut, channelPath(channelID)+"/recipients/"+esc(userID), body, nil)
+}
+
+// GroupDMRecipientRemove removes a user from a group DM.
+func (s *Session) GroupDMRecipientRemove(ctx context.Context, channelID, userID string) error {
+	return s.Request(ctx, http.MethodDelete, channelPath(channelID)+"/recipients/"+esc(userID), nil, nil)
 }
 
 // MessageThreadStart starts a thread from a message. The thread gets the ID
@@ -395,7 +607,8 @@ func (s *Session) WebhookMessage(ctx context.Context, webhookID, token, messageI
 // WebhookMessageEdit edits a message a webhook sent.
 func (s *Session) WebhookMessageEdit(ctx context.Context, webhookID, token, messageID, threadID string, edit *discord.WebhookEdit) (*discord.Message, error) {
 	out := &discord.Message{}
-	path := webhookMessageURL(webhookID, token, messageID, threadID)
+	path := new(query).str("thread_id", threadID).flag("with_components", edit.WithComponents).
+		on(webhookPath(webhookID, token) + "/messages/" + esc(messageID))
 	if err := s.requestWithFiles(ctx, http.MethodPatch, path, edit, edit.Files, out); err != nil {
 		return nil, err
 	}

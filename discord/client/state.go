@@ -399,7 +399,9 @@ func (st *State) Messages(channelID string) []*discord.Message {
 // thread, with discord.MemberPermissions, from the guild, channel and member
 // in the state. A thread has the permissions of the channel it is in. ok is
 // false if one of them is missing, as members other than the bot are without
-// StateOptions.Members:
+// StateOptions.Members, and for those members in a channel the bot cannot
+// view, whose overwrites Discord hides, unless they are the owner or an
+// administrator:
 //
 //	perms, ok := s.State.Permissions(channelID, s.User().ID)
 func (st *State) Permissions(channelID, userID string) (perms int64, ok bool) {
@@ -410,11 +412,13 @@ func (st *State) Permissions(channelID, userID string) (perms int64, ok bool) {
 	if c == nil || c.GuildID == "" {
 		return 0, false
 	}
+	hidden := c.Flags&discord.ChannelFlagObfuscated != 0
 	if c.IsThread() {
 		parent := st.channels[c.ParentID]
 		if parent == nil {
 			return 0, false
 		}
+		hidden = hidden || parent.Flags&discord.ChannelFlagObfuscated != 0
 		thread := *c
 		thread.PermissionOverwrites = parent.PermissionOverwrites
 		c = &thread
@@ -425,6 +429,9 @@ func (st *State) Permissions(channelID, userID string) (perms int64, ok bool) {
 	}
 	m := gs.members[userID]
 	if m == nil {
+		return 0, false
+	}
+	if hidden && userID != st.self && discord.MemberPermissions(gs.guild, nil, m) != discord.PermissionAll {
 		return 0, false
 	}
 	return discord.MemberPermissions(gs.guild, c, m), true

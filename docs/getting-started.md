@@ -127,7 +127,7 @@ Some intents are privileged and must also be enabled for the bot in the Develope
 | Presence         | `discord.PresenceUpdateEvent`, and a state that keeps presences                                                |
 | Message Content  | `bot.OnMessage`, a prefix set with `bot.SetPrefix`, and any handler that reads what a message says              |
 
-`Run` says which privileged intent Discord refused. Bots in 100 or more servers need Discord's approval for each.
+`Run` says which privileged intent Discord refused. Once a bot can reach 10,000 users across its servers, it needs Discord's approval for each, renewed every year.
 
 Adjusting the intents:
 

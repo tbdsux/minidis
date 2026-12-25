@@ -20,9 +20,10 @@ type Channel struct {
 	RateLimitPerUser     int                    `json:"rate_limit_per_user"` // slowmode, in seconds
 	Flags                ChannelFlags           `json:"flags"`
 
-	// Permissions are those of the user who triggered an interaction, on the
-	// channels resolved for it.
-	Permissions int64 `json:"permissions,string"`
+	// Permissions are those of the user who triggered an interaction, and
+	// AppPermissions the bot's, on the channels resolved for it.
+	Permissions    int64 `json:"permissions,string"`
+	AppPermissions int64 `json:"app_permissions,string"`
 
 	// Voice and stage channels.
 	Bitrate          int              `json:"bitrate"`
@@ -134,13 +135,15 @@ type ThreadMetadata struct {
 }
 
 // ThreadMember is a user's membership of a thread. ID and UserID are absent
-// from the one inside a Channel, and Member is only set when asked for.
+// from the one inside a Channel, and Member is only set when asked for and,
+// with Presence, in the THREAD_MEMBERS_UPDATE event.
 type ThreadMember struct {
 	ID            string    `json:"id"` // of the thread
 	UserID        string    `json:"user_id"`
 	JoinTimestamp time.Time `json:"join_timestamp"`
 	Flags         int       `json:"flags"`
 	Member        *Member   `json:"member"`
+	Presence      *Presence `json:"presence"`
 }
 
 // ForumTag is a tag that can be applied to the threads of a forum or media
@@ -199,6 +202,9 @@ type ChannelParams struct {
 	Locked              *bool     `json:"locked,omitempty"`
 	Invitable           *bool     `json:"invitable,omitempty"`
 	AppliedTags         *[]string `json:"applied_tags,omitempty"`
+
+	// Icon is that of a group DM (modify only), a data URI; see ImageData.
+	Icon Optional[string] `json:"icon,omitzero"`
 }
 
 // ChannelPosition moves a channel in a Modify Guild Channel Positions request.
@@ -277,6 +283,8 @@ type Invite struct {
 	ApproximateMemberCount   int                  `json:"approximate_member_count"`
 	ExpiresAt                *time.Time           `json:"expires_at"`
 	GuildScheduledEvent      *GuildScheduledEvent `json:"guild_scheduled_event"`
+	Flags                    int                  `json:"flags"`
+	Roles                    []*Role              `json:"roles"` // partial; given to those who accept the invite
 
 	Uses      int       `json:"uses"`
 	MaxUses   int       `json:"max_uses"`
@@ -284,6 +292,10 @@ type Invite struct {
 	Temporary bool      `json:"temporary"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+// InviteFlagIsGuest is set in Invite.Flags for an invite to a voice channel
+// that does not make its user a member of the guild.
+const InviteFlagIsGuest = 1 << 0
 
 // InviteParams is the body of a Create Channel Invite request.
 type InviteParams struct {
@@ -294,6 +306,37 @@ type InviteParams struct {
 	TargetType          InviteTargetType `json:"target_type,omitempty"`
 	TargetUserID        string           `json:"target_user_id,omitempty"`
 	TargetApplicationID string           `json:"target_application_id,omitempty"`
+
+	// RoleIDs are roles given to those who accept the invite, which needs the
+	// Manage Roles permission.
+	RoleIDs []string `json:"role_ids,omitempty"`
+
+	// TargetUserIDs are the only users who can see and accept the invite. Nil
+	// means everyone, and Session.ChannelInviteCreate refuses an empty list that
+	// is not nil. A slice built with append that ends up empty is still nil.
+	// Discord takes in more than 1000 of them in the background; see
+	// Session.InviteTargetUsersJob.
+	TargetUserIDs []string `json:"target_user_ids,omitempty"`
+}
+
+// InviteTargetUsersStatus is how far along an InviteTargetUsersJob is.
+type InviteTargetUsersStatus int
+
+const (
+	InviteTargetUsersUnspecified InviteTargetUsersStatus = 0
+	InviteTargetUsersProcessing  InviteTargetUsersStatus = 1
+	InviteTargetUsersCompleted   InviteTargetUsersStatus = 2
+	InviteTargetUsersFailed      InviteTargetUsersStatus = 3 // see InviteTargetUsersJob.ErrorMessage
+)
+
+// InviteTargetUsersJob is Discord taking in the users an invite is for.
+type InviteTargetUsersJob struct {
+	Status         InviteTargetUsersStatus `json:"status"`
+	TotalUsers     int                     `json:"total_users"`
+	ProcessedUsers int                     `json:"processed_users"`
+	CreatedAt      *time.Time              `json:"created_at"`
+	CompletedAt    *time.Time              `json:"completed_at"`
+	ErrorMessage   string                  `json:"error_message"`
 }
 
 // StickerType is where a sticker comes from.

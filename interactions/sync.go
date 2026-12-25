@@ -159,9 +159,8 @@ func isEntryPoint(cmd *discord.ApplicationCommand) bool {
 // globalEntryPoint returns the entry point command Discord has, or nil. It
 // carries only the fields a bulk overwrite takes, so that it can be sent back.
 func (m *Minidis) globalEntryPoint(ctx context.Context, appID string) (*discord.ApplicationCommand, error) {
-	var commands []*discord.ApplicationCommand
-	path := "/applications/" + appID + "/commands?with_localizations=true"
-	if err := m.Session.Request(ctx, http.MethodGet, path, nil, &commands); err != nil {
+	commands, err := m.Session.ApplicationCommands(ctx, appID, "")
+	if err != nil {
 		return nil, fmt.Errorf("interactions: looking for the entry point command: %w", err)
 	}
 

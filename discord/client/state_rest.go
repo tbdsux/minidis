@@ -25,7 +25,9 @@ func (s *Session) GuildCached(ctx context.Context, guildID string) (*discord.Gui
 }
 
 // ChannelCached returns a channel or thread from Session.State, or asks
-// Discord for it, as for an archived thread, which the state does not keep.
+// Discord for it, as for an archived thread, which the state does not keep. A
+// channel the bot cannot view is in the state with its details hidden, marked
+// with discord.ChannelFlagObfuscated; asking Discord for it would fail.
 func (s *Session) ChannelCached(ctx context.Context, channelID string) (*discord.Channel, error) {
 	if s.State != nil {
 		if c := s.State.Channel(channelID); c != nil {
@@ -81,7 +83,10 @@ func (s *Session) ChannelMessageCached(ctx context.Context, channelID, messageID
 // ChannelMemberPermissionsCached computes the permissions of a member in a
 // guild channel or thread, as State.Permissions does, getting the channel,
 // guild and member it needs with ChannelCached, GuildCached and
-// GuildMemberCached. With all of them in the state, it makes no request.
+// GuildMemberCached. With all of them in the state, it makes no request. For
+// another member in a channel the bot cannot view, other than the owner and
+// administrators, it asks Discord, which can refuse, as the channel's
+// overwrites are hidden from the bot.
 func (s *Session) ChannelMemberPermissionsCached(ctx context.Context, channelID, userID string) (int64, error) {
 	if s.State != nil {
 		if perms, ok := s.State.Permissions(channelID, userID); ok {
@@ -96,11 +101,13 @@ func (s *Session) ChannelMemberPermissionsCached(ctx context.Context, channelID,
 	if c.GuildID == "" {
 		return 0, fmt.Errorf("discord: channel %s is not in a guild", channelID)
 	}
+	hidden := c.Flags&discord.ChannelFlagObfuscated != 0
 	if c.IsThread() {
 		parent, err := s.ChannelCached(ctx, c.ParentID)
 		if err != nil {
 			return 0, err
 		}
+		hidden = hidden || parent.Flags&discord.ChannelFlagObfuscated != 0
 		thread := *c
 		thread.PermissionOverwrites = parent.PermissionOverwrites
 		c = &thread
@@ -112,6 +119,9 @@ func (s *Session) ChannelMemberPermissionsCached(ctx context.Context, channelID,
 	m, err := s.GuildMemberCached(ctx, c.GuildID, userID)
 	if err != nil {
 		return 0, err
+	}
+	if hidden && discord.MemberPermissions(g, nil, m) != discord.PermissionAll {
+		return s.ChannelMemberPermissions(ctx, channelID, userID)
 	}
 	return discord.MemberPermissions(g, c, m), nil
 }

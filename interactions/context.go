@@ -250,6 +250,11 @@ type Message struct {
 	Poll            *discord.PollCreateRequest
 	TTS             bool
 
+	// Attachments describe Files, such as to give one alt text or mark it as a
+	// spoiler. The ID of each is the index of its file, such as "0"; files
+	// without one are sent all the same.
+	Attachments []*discord.MessageAttachment
+
 	// Ephemeral messages are only shown to the user who caused the interaction.
 	// It has no effect on channel messages.
 	Ephemeral bool
@@ -281,11 +286,15 @@ func (msg Message) responseData() *discord.InteractionResponseData {
 	if msg.Content != "" {
 		data.Content = &msg.Content
 	}
+	if msg.Attachments != nil {
+		described := withFiles(msg.Attachments, msg.Files)
+		data.Attachments = &described
+	}
 	return data
 }
 
 func (msg Message) webhookParams() *discord.WebhookParams {
-	return &discord.WebhookParams{
+	params := &discord.WebhookParams{
 		Content:         msg.Content,
 		Embeds:          msg.Embeds,
 		Components:      msg.Components,
@@ -295,13 +304,17 @@ func (msg Message) webhookParams() *discord.WebhookParams {
 		TTS:             msg.TTS,
 		Flags:           msg.flags(),
 	}
+	if msg.Attachments != nil {
+		params.Attachments = withFiles(msg.Attachments, msg.Files)
+	}
+	return params
 }
 
 // MessageSend returns the message as the body of a request that sends it to
 // a channel, for Session.ChannelMessageSendComplex. Ephemeral does not apply
 // there.
 func (msg Message) MessageSend() *discord.MessageSend {
-	return &discord.MessageSend{
+	send := &discord.MessageSend{
 		Content:         msg.Content,
 		Embeds:          msg.Embeds,
 		Components:      msg.Components,
@@ -311,6 +324,10 @@ func (msg Message) MessageSend() *discord.MessageSend {
 		TTS:             msg.TTS,
 		Flags:           msg.Flags,
 	}
+	if msg.Attachments != nil {
+		send.Attachments = withFiles(msg.Attachments, msg.Files)
+	}
+	return send
 }
 
 // MessageEdit changes a message. A nil field is left unchanged; an empty
@@ -358,7 +375,7 @@ func (e MessageEdit) webhookEdit() *discord.WebhookEdit {
 		res.Components = &e.Components
 	}
 	if e.Attachments != nil {
-		kept := e.attachments()
+		kept := withFiles(e.Attachments, e.Files)
 		res.Attachments = &kept
 	}
 	if e.Flags != 0 {
@@ -378,7 +395,7 @@ func (e MessageEdit) responseData() *discord.InteractionResponseData {
 		Flags:           e.Flags,
 	}
 	if e.Attachments != nil {
-		kept := e.attachments()
+		kept := withFiles(e.Attachments, e.Files)
 		data.Attachments = &kept
 	}
 	// Turning an existing message into Components V2 needs its embeds cleared,
@@ -389,13 +406,13 @@ func (e MessageEdit) responseData() *discord.InteractionResponseData {
 	return data
 }
 
-// attachments lists the files the message keeps: Discord drops any not
-// listed, including new ones, which are referred to by their index in Files.
-// An entry the caller wrote for a new file, such as one with a description, is
-// kept as it is.
-func (e MessageEdit) attachments() []*discord.MessageAttachment {
-	kept := slices.Clone(e.Attachments)
-	for i, f := range e.Files {
+// withFiles lists the files of a message: Discord drops any not listed,
+// including new ones, which are referred to by their index in files. An entry
+// the caller wrote for a new file, such as one with a description, is kept as
+// it is.
+func withFiles(attachments []*discord.MessageAttachment, files []*discord.File) []*discord.MessageAttachment {
+	kept := slices.Clone(attachments)
+	for i, f := range files {
 		id := strconv.Itoa(i)
 		if !slices.ContainsFunc(kept, func(a *discord.MessageAttachment) bool { return a.ID == id }) {
 			kept = append(kept, &discord.MessageAttachment{ID: id, Filename: f.Name})

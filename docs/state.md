@@ -39,6 +39,7 @@ The session asks for the intents the state needs. Privileged ones must still be 
 The readers return `nil`, or `ok == false` for `Permissions`, when something is not in the state.
 
 - A `Guild` has its `Roles`, `Emojis` and `Stickers`, but not its channels, members and the other lists, which are the state's other methods.
+- Discord hides the details of the channels the bot cannot view. They are in the state with `discord.ChannelFlagObfuscated` in their `Flags`: rely only on their `ID`, `Type`, `Position` and `ParentID`. Once the bot can view one, its details arrive in a `CHANNEL_UPDATE`. There and in their threads, `Permissions` only knows what the bot itself, the owner and administrators may do, and is `ok == false` for others.
 - The bot's own member is enough for `Permissions` to say what the bot may do in a channel. A thread has the permissions of the channel it is in.
 - Members are also picked up from messages, reactions, typing, interactions and voice states.
 - Discord sends the members of large guilds only as they become active. `bot.Session.RequestGuildMembers` asks for the rest, and the chunks it brings are kept too.

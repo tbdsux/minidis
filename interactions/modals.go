@@ -8,7 +8,7 @@ import (
 )
 
 // ModalSubmitContext is passed to the handler of a submitted modal. Read the
-// values with Text, Selected and Checked.
+// values with Text, Selected, Checked and Color.
 type ModalSubmitContext struct {
 	*Context
 	Data discord.ModalSubmitInteractionData
@@ -112,6 +112,8 @@ func findComponent(list discord.ComponentList, customID string) discord.MessageC
 			id = v.CustomID
 		case *discord.Checkbox:
 			id = v.CustomID
+		case *discord.ColorPicker:
+			id = v.CustomID
 		}
 		if id != "" && id == customID {
 			return component
@@ -153,6 +155,16 @@ func (c *ModalSubmitContext) Selected(customID string) []string {
 func (c *ModalSubmitContext) Checked(customID string) bool {
 	v, ok := c.Component(customID).(*discord.Checkbox)
 	return ok && v.Value
+}
+
+// Color returns the color chosen in a color picker, as 0xRRGGBB. ok is false if
+// there is none, as 0 is black.
+func (c *ModalSubmitContext) Color(customID string) (rgb int, ok bool) {
+	v, _ := c.Component(customID).(*discord.ColorPicker)
+	if v == nil || v.Value == nil {
+		return 0, false
+	}
+	return *v.Value, true
 }
 
 // Attachments returns the files uploaded to a file upload.

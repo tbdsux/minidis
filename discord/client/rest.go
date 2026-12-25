@@ -150,33 +150,41 @@ var multipartEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\r", "", "\n",
 var headerEscaper = strings.NewReplacer("\r", "", "\n", "")
 
 func encodeMultipart(body any, files []*discord.File) ([]byte, string, error) {
-	payload, err := json.Marshal(body)
-	if err != nil {
-		return nil, "", fmt.Errorf("discord: encode request body: %w", err)
-	}
+	return encodeForm(body, files, func(i int) string { return fmt.Sprintf("files[%d]", i) })
+}
 
+// encodeForm encodes a form of body, unless it is nil, as payload_json and of
+// files, each in the field that field names for its index.
+func encodeForm(body any, files []*discord.File, field func(i int) string) ([]byte, string, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 
-	header := textproto.MIMEHeader{}
-	header.Set("Content-Disposition", `form-data; name="payload_json"`)
-	header.Set("Content-Type", "application/json")
+	if body != nil {
+		payload, err := json.Marshal(body)
+		if err != nil {
+			return nil, "", fmt.Errorf("discord: encode request body: %w", err)
+		}
 
-	part, err := w.CreatePart(header)
-	if err != nil {
-		return nil, "", err
-	}
-	if _, err = part.Write(payload); err != nil {
-		return nil, "", err
-	}
+		header := textproto.MIMEHeader{}
+		header.Set("Content-Disposition", `form-data; name="payload_json"`)
+		header.Set("Content-Type", "application/json")
 
-	for i, f := range files {
-		if err := writeFile(w, fmt.Sprintf("files[%d]", i), f); err != nil {
+		part, err := w.CreatePart(header)
+		if err != nil {
+			return nil, "", err
+		}
+		if _, err = part.Write(payload); err != nil {
 			return nil, "", err
 		}
 	}
 
-	if err = w.Close(); err != nil {
+	for i, f := range files {
+		if err := writeFile(w, field(i), f); err != nil {
+			return nil, "", err
+		}
+	}
+
+	if err := w.Close(); err != nil {
 		return nil, "", err
 	}
 
@@ -208,6 +216,9 @@ func writeFile(w *multipart.Writer, name string, f *discord.File) error {
 	}
 	return nil
 }
+
+// rawBody receives the body of a response that is not JSON.
+type rawBody []byte
 
 func (s *Session) send(ctx context.Context, method, path, contentType string, payload []byte, out any) error {
 	route, major := routeKey(method, path)
@@ -250,6 +261,10 @@ func (s *Session) send(ctx context.Context, method, path, contentType string, pa
 		switch {
 		case status >= 200 && status < 300:
 			if out == nil || len(data) == 0 {
+				return nil
+			}
+			if raw, ok := out.(*rawBody); ok {
+				*raw = data
 				return nil
 			}
 			if err := json.Unmarshal(data, out); err != nil {
@@ -388,7 +403,9 @@ func (s *Session) roundTrip(ctx context.Context, bot bool, method, path, content
 	}
 
 	if auth, ok := ctx.Value(clientAuthKey{}).(string); ok {
-		req.Header.Set("Authorization", auth)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
 	} else if bot && s.Token != "" {
 		req.Header.Set("Authorization", s.Token)
 	}
@@ -472,10 +489,11 @@ func commandsPath(appID, guildID string) string {
 	return "/applications/" + esc(appID) + "/guilds/" + esc(guildID) + "/commands"
 }
 
-// ApplicationCommands lists an app's commands. An empty guildID means global commands.
+// ApplicationCommands lists an app's commands, with their localizations. An
+// empty guildID means global commands.
 func (s *Session) ApplicationCommands(ctx context.Context, appID, guildID string) ([]*discord.ApplicationCommand, error) {
 	var out []*discord.ApplicationCommand
-	err := s.Request(ctx, http.MethodGet, commandsPath(appID, guildID), nil, &out)
+	err := s.Request(ctx, http.MethodGet, commandsPath(appID, guildID)+"?with_localizations=true", nil, &out)
 	return out, err
 }
 

@@ -484,6 +484,10 @@ type WebhookEdit struct {
 	Flags           *MessageFlags           `json:"flags,omitempty"`
 	Poll            *PollCreateRequest      `json:"poll,omitempty"`
 	Files           []*File                 `json:"-"`
+
+	// WithComponents is for Session.WebhookMessageEdit only; see
+	// WebhookMessage.WithComponents.
+	WithComponents bool `json:"-"`
 }
 
 // MarshalJSON implements json.Marshaler; see the Flags field.

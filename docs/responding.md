@@ -11,12 +11,21 @@ c.Reply("pong")
 c.ReplyWith(minidis.Message{Content: "only you can see this", Ephemeral: true})
 ```
 
-A `Message` has `Content`, `Embeds`, `Components`, `Files`, `AllowedMentions`, a `Poll`, `TTS`, `Ephemeral` and further `Flags`:
+A `Message` has `Content`, `Embeds`, `Components`, `Files` with their `Attachments`, `AllowedMentions`, a `Poll`, `TTS`, `Ephemeral` and further `Flags`:
 
 ```go
 c.ReplyWith(minidis.Message{
 	Embeds: []*discord.MessageEmbed{{Title: "Report", Description: "All good.", Color: 0x57F287}},
 	Files:  []*discord.File{{Name: "report.txt", Reader: strings.NewReader(report)}},
+})
+```
+
+`Attachments` describe the files, by their index in `Files`, such as to give an image alt text or blur it as a spoiler. Files without one are sent all the same:
+
+```go
+c.ReplyWith(minidis.Message{
+	Files:       []*discord.File{{Name: "ending.png", Reader: image}},
+	Attachments: []*discord.MessageAttachment{{ID: "0", Description: "The last scene", IsSpoiler: discord.Bool(true)}},
 })
 ```
 
@@ -44,7 +53,7 @@ c.Delete()
 
 In a `MessageEdit`, a nil field is left unchanged and an empty one clears it, such as an empty `Components` to remove the buttons. A slice built with `append` that ends up empty is still nil, so start from an empty slice when the result should clear.
 
-- `Files` are added to the message. `Attachments`, when not nil, lists the existing files to keep, and an empty non-nil slice removes them.
+- `Files` are added to the message. `Attachments`, when not nil, lists the existing files to keep, and an empty non-nil slice removes them. The `Description` and `IsSpoiler` of a file that is kept can be changed there too.
 - `Flags` replaces the message's flags, so include those to keep. Only `discord.MessageFlagsSuppressEmbeds` and `discord.MessageFlagsIsComponentsV2` can be set.
 - A `Poll` can only be added when editing a deferred response.
 
@@ -77,7 +86,7 @@ A modal must be the first response, so it cannot follow a deferral. See [Compone
 
 ## Components V2 layouts
 
-Set `discord.MessageFlagsIsComponentsV2` to lay a message out with components only, such as `discord.Container`, `discord.Section`, `discord.TextDisplay`, `discord.MediaGallery` and `discord.Separator`. `Content`, `Embeds` and `Poll` must then be empty:
+Set `discord.MessageFlagsIsComponentsV2` to lay a message out with components only, such as `discord.Container`, `discord.Section`, `discord.TextDisplay`, `discord.MediaGallery`, `discord.Collapsible` and `discord.Separator`. `Content`, `Embeds` and `Poll` must then be empty:
 
 ```go
 c.ReplyWith(minidis.Message{

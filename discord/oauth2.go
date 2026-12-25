@@ -63,3 +63,14 @@ type GuildMemberAddParams struct {
 	Mute        bool     `json:"mute,omitempty"`
 	Deaf        bool     `json:"deaf,omitempty"`
 }
+
+// UserGuildsQuery selects the guilds of the session's user. Shard, from 0 to
+// the MaxConcurrency of SessionStartLimit minus 1, limits them to those of one
+// shard, and Discord requires it of bots with large bot sharding. It is not
+// the number of a gateway shard.
+type UserGuildsQuery struct {
+	Before string // a guild ID
+	After  string // a guild ID
+	Limit  int    // up to 200, the default
+	Shard  *int
+}

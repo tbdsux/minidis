@@ -229,3 +229,76 @@ func TestFetchedMembersAreKept(t *testing.T) {
 		t.Errorf("a member who left was kept: %+v", m)
 	}
 }
+
+// Discord hides the overwrites of a channel the bot cannot view, so the state
+// cannot tell what others may do there.
+func TestPermissionsInAnObfuscatedChannel(t *testing.T) {
+	d := &restDiscord{}
+	s := d.session(t)
+	s.State = readyState(t, StateOptions{Members: true})
+	apply(t, s.State, "GUILD_CREATE", guildCreate())
+	apply(t, s.State, "CHANNEL_UPDATE", obj{"id": "c1", "guild_id": "g1", "name": "___hidden___", "type": 0, "flags": 1 << 17,
+		"permission_overwrites": []obj{{"id": "g1", "type": 0, "allow": "0", "deny": "1024"}}})
+
+	if perms, ok := s.State.Permissions("c1", "42"); !ok || perms != 0 {
+		t.Errorf("the bot's permissions = %d, %t; want none", perms, ok)
+	}
+	if perms, ok := s.State.Permissions("c1", "7"); ok {
+		t.Errorf("another member's permissions = %d, want them unknown", perms)
+	}
+
+	if _, err := s.ChannelMemberPermissionsCached(t.Context(), "c1", "7"); err == nil {
+		t.Error("made up the permissions of another member")
+	}
+	if got := d.seen(); !slices.Equal(got, []string{"/channels/c1/permissions/member/7"}) {
+		t.Errorf("requests = %v", got)
+	}
+
+	// The same in a thread of the channel, which does not have the flag itself.
+	if perms, ok := s.State.Permissions("t1", "42"); !ok || perms != 0 {
+		t.Errorf("the bot's permissions in a thread = %d, %t; want none", perms, ok)
+	}
+	if perms, ok := s.State.Permissions("t1", "7"); ok {
+		t.Errorf("another member's permissions in a thread = %d, want them unknown", perms)
+	}
+	if _, err := s.ChannelMemberPermissionsCached(t.Context(), "t1", "7"); err == nil {
+		t.Error("made up the permissions of another member in a thread")
+	}
+	if got := d.seen(); len(got) != 2 || got[1] != "/channels/t1/permissions/member/7" {
+		t.Errorf("requests = %v", got)
+	}
+
+	// Overwrites do not apply to the owner and administrators.
+	apply(t, s.State, "GUILD_ROLE_CREATE", obj{"guild_id": "g1", "role": obj{"id": "admin", "permissions": "8"}})
+	apply(t, s.State, "GUILD_MEMBER_ADD", obj{"guild_id": "g1", "user": user("1"), "roles": []string{}}) // the owner
+	apply(t, s.State, "GUILD_MEMBER_ADD", obj{"guild_id": "g1", "user": user("8"), "roles": []string{"admin"}})
+	for _, channel := range []string{"c1", "t1"} {
+		for _, id := range []string{"1", "8"} {
+			if perms, ok := s.State.Permissions(channel, id); !ok || perms != discord.PermissionAll {
+				t.Errorf("permissions of %s in %s = %d, %t; want all", id, channel, perms, ok)
+			}
+		}
+	}
+}
+
+// Without the member in the state, they are fetched to see if they are an
+// administrator before Discord is asked for their permissions.
+func TestPermissionsInAnObfuscatedChannelOfAFetchedMember(t *testing.T) {
+	d := &restDiscord{}
+	s := d.session(t)
+	s.State = readyState(t, StateOptions{})
+	apply(t, s.State, "GUILD_CREATE", guildCreate())
+	apply(t, s.State, "CHANNEL_UPDATE", obj{"id": "c1", "guild_id": "g1", "type": 0, "flags": 1 << 17,
+		"permission_overwrites": []obj{{"id": "g1", "type": 0, "allow": "0", "deny": "1024"}}})
+
+	if _, err := s.ChannelMemberPermissionsCached(t.Context(), "c1", "7"); err == nil {
+		t.Error("made up the permissions of a fetched member")
+	}
+	apply(t, s.State, "GUILD_ROLE_UPDATE", obj{"guild_id": "g1", "role": obj{"id": "r1", "permissions": "8"}}) // the role of 7 when fetched
+	if perms, err := s.ChannelMemberPermissionsCached(t.Context(), "c1", "7"); err != nil || perms != discord.PermissionAll {
+		t.Errorf("an administrator's permissions = %d, %v; want all", perms, err)
+	}
+	if got, want := d.seen(), []string{"/guilds/g1/members/7", "/channels/c1/permissions/member/7", "/guilds/g1/members/7"}; !slices.Equal(got, want) {
+		t.Errorf("requests = %v, want %v", got, want)
+	}
+}

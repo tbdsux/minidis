@@ -230,7 +230,7 @@ func defaultAnswer(r *Request, id string) answer {
 }
 
 // requestBody reads the JSON of a request, from its payload_json part if it
-// has files.
+// has files. It is nil for a form without one, such as that of a sticker.
 func requestBody(r *http.Request) (json.RawMessage, error) {
 	if r.Body == nil {
 		return nil, nil
@@ -248,8 +248,11 @@ func requestBody(r *http.Request) (json.RawMessage, error) {
 	mr := multipart.NewReader(bytes.NewReader(data), params["boundary"])
 	for {
 		part, err := mr.NextPart()
+		if err == io.EOF {
+			return nil, nil
+		}
 		if err != nil {
-			return nil, fmt.Errorf("minidistest: no payload_json in the request: %w", err)
+			return nil, fmt.Errorf("minidistest: reading the form of the request: %w", err)
 		}
 		if part.FormName() == "payload_json" {
 			return io.ReadAll(part)

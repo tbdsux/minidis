@@ -256,6 +256,48 @@ func TestPaginateMoreCursors(t *testing.T) {
 	}
 }
 
+func TestCurrentUserGuildsAllWithLargeBotSharding(t *testing.T) {
+	concurrency := 2
+	s := newRESTSession(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/gateway/bot" {
+			json.NewEncoder(w).Encode(obj{"session_start_limit": obj{"max_concurrency": concurrency}})
+			return
+		}
+		shard := r.URL.Query().Get("shard")
+		if shard == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"code":50035,"message":"Invalid Form Body"}`))
+			return
+		}
+		json.NewEncoder(w).Encode([]obj{{"id": "of shard " + shard}})
+	})
+
+	var got []string
+	for g, err := range s.CurrentUserGuildsAll(t.Context()) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, g.ID)
+	}
+	if !slices.Equal(got, []string{"of shard 0", "of shard 1"}) {
+		t.Errorf("guilds = %q", got)
+	}
+
+	// Refused for another reason, the error is the caller's.
+	concurrency = 1
+	n := 0
+	for _, err := range s.CurrentUserGuildsAll(t.Context()) {
+		n++
+		var refused *RESTError
+		if !errors.As(err, &refused) || refused.StatusCode != http.StatusBadRequest {
+			t.Errorf("err = %v", err)
+		}
+	}
+	if n != 1 {
+		t.Errorf("yielded %d times, want the error once", n)
+	}
+}
+
 // idItem returns items with an ID in field, "L" for the last of a page.
 func idItem(field string) func(last bool) obj {
 	return func(last bool) obj {

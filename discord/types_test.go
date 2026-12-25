@@ -54,7 +54,11 @@ func TestComponentsRoundTrip(t *testing.T) {
 		{"type":9,"components":[{"type":10,"content":"hi"}],"accessory":{"type":11,"media":{"url":"attachment://a.png"}}},
 		{"type":17,"components":[{"type":12,"items":[{"media":{"url":"u"}}]},{"type":13,"file":{"url":"attachment://f"}}],"accent_color":255},
 		{"type":18,"label":"Up","component":{"type":19,"custom_id":"f","max_values":2}},
-		{"type":99,"future":{"nested":true}}
+		{"type":99,"future":{"nested":true}},
+		{"type":24,"items":[{"label":"New","description":"d","expanded":true,"components":[{"type":10,"content":"hi"}]}]},
+		{"type":1,"components":[{"type":25,"groups":[{"label":"More","components":[
+			{"type":26,"custom_id":"ban","label":"Ban","style":2,"description":"d"},{"type":26,"label":"Docs","style":3,"url":"https://x"}]}]}]},
+		{"type":9,"components":[],"accessory":{"type":11,"size":4,"media":{"url":"u","width":1,"flags":1,"attachment_id":"1","content_scan_metadata":{"flags":2}}}}
 	]`
 
 	var list ComponentList
@@ -73,6 +77,15 @@ func TestComponentsRoundTrip(t *testing.T) {
 	}
 	if u, ok := list[4].(*UnknownComponent); !ok || u.Type() != 99 {
 		t.Errorf("unknown = %#v", list[4])
+	}
+	if text, ok := list[5].(*Collapsible).Items[0].Components[0].(*TextDisplay); !ok || text.Content != "hi" {
+		t.Errorf("collapsible item = %+v", list[5].(*Collapsible).Items[0])
+	}
+	if ban, ok := list[6].(*ActionsRow).Components[0].(*OverflowMenu).Groups[0].Components[0].(*MenuActionItem); !ok || ban.Style != MenuActionItemDanger {
+		t.Errorf("overflow menu = %+v", list[6].(*ActionsRow).Components[0])
+	}
+	if thumb := list[7].(*Section).Accessory.(*Thumbnail); thumb.Size != ThumbnailSmall || thumb.Media.ContentScanMetadata.Flags != ContentScanFlagIsGoreContent {
+		t.Errorf("thumbnail = %+v", thumb)
 	}
 
 	got, err := json.Marshal(list)
@@ -211,7 +224,9 @@ func TestDecodeModalGroupComponents(t *testing.T) {
 		{"type":18,"component":{"type":21,"custom_id":"r","value":"b"}},
 		{"type":18,"component":{"type":21,"custom_id":"r0","value":null}},
 		{"type":18,"component":{"type":22,"custom_id":"g","values":["x","y"]}},
-		{"type":18,"component":{"type":23,"custom_id":"c","value":true}}
+		{"type":18,"component":{"type":23,"custom_id":"c","value":true}},
+		{"type":18,"component":{"type":28,"custom_id":"p","value":0}},
+		{"type":18,"component":{"type":28,"custom_id":"p0","value":null}}
 	]}}`), &m); err != nil {
 		t.Fatal(err)
 	}
@@ -230,6 +245,9 @@ func TestDecodeModalGroupComponents(t *testing.T) {
 	if c := child(3).(*Checkbox); !c.Value {
 		t.Errorf("checkbox = %+v", c)
 	}
+	if black, none := child(4).(*ColorPicker), child(5).(*ColorPicker); black.Value == nil || *black.Value != 0 || none.Value != nil {
+		t.Errorf("colors = %+v, %+v", black, none)
+	}
 }
 
 func TestGroupComponentsEncode(t *testing.T) {
@@ -238,6 +256,7 @@ func TestGroupComponentsEncode(t *testing.T) {
 		RadioGroup{CustomID: "r", Options: opts, Required: Bool(false)},
 		CheckboxGroup{CustomID: "g", Options: opts, MinValues: Int(0), MaxValues: 2},
 		Checkbox{CustomID: "c", Default: true},
+		ColorPicker{CustomID: "p", Default: Int(0), Required: Bool(false)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +266,8 @@ func TestGroupComponentsEncode(t *testing.T) {
 	assertJSONEqual(t, got, `[
 		{"type":21,"custom_id":"r","options":`+options+`,"required":false},
 		{"type":22,"custom_id":"g","options":`+options+`,"min_values":0,"max_values":2},
-		{"type":23,"custom_id":"c","default":true}
+		{"type":23,"custom_id":"c","default":true},
+		{"type":28,"custom_id":"p","default":0,"required":false}
 	]`)
 }
 

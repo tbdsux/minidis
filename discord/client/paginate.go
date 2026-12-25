@@ -2,7 +2,9 @@ package client
 
 import (
 	"context"
+	"errors"
 	"iter"
+	"net/http"
 	"time"
 
 	"github.com/tbdsux/minidis/discord"
@@ -150,11 +152,33 @@ func (s *Session) GuildAuditLogAll(ctx context.Context, guildID string, q discor
 
 // CurrentUserGuildsAll iterates over the guilds the bot is in by ID,
 // fetching pages of 200 as the loop reaches them; see ChannelMessagesAll.
-// The guilds are partial, as with CurrentUserGuilds.
+// The guilds are partial, as with CurrentUserGuilds. Those of a bot with large
+// bot sharding come shard by shard, and by ID within each.
 func (s *Session) CurrentUserGuildsAll(ctx context.Context) iter.Seq2[*discord.Guild, error] {
-	return paginate(200, func(after string) ([]*discord.Guild, error) {
-		return s.CurrentUserGuilds(ctx, 200, after)
-	}, func(g *discord.Guild) string { return g.ID })
+	return func(yield func(*discord.Guild, error) bool) {
+		shards := []*int{nil}
+		for i := 0; i < len(shards); i++ {
+			guilds := paginate(200, func(after string) ([]*discord.Guild, error) {
+				return s.CurrentUserGuildsQuery(ctx, discord.UserGuildsQuery{Limit: 200, After: after, Shard: shards[i]})
+			}, func(g *discord.Guild) string { return g.ID })
+
+			for g, err := range guilds {
+				// With large bot sharding, Discord refuses a request for no shard.
+				var refused *RESTError
+				if shards[i] == nil && errors.As(err, &refused) && refused.StatusCode == http.StatusBadRequest {
+					if info, infoErr := s.GatewayBot(ctx); infoErr == nil && info.SessionStartLimit.MaxConcurrency > 1 {
+						for n := range info.SessionStartLimit.MaxConcurrency {
+							shards = append(shards, &n)
+						}
+						break
+					}
+				}
+				if !yield(g, err) || err != nil {
+					return
+				}
+			}
+		}
+	}
 }
 
 // userID returns the ID of u, or "" if it is missing, which ends the paging.
